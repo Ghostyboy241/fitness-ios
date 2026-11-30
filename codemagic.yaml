@@ -11,6 +11,7 @@ workflows:
           set -e
           npm install
           npx cap add ios
+          npx capacitor-assets generate --ios
           npx cap sync ios
       - name: İmzalanmamış IPA derle
         script: |
@@ -23,3 +24,25 @@ workflows:
           zip -r ../../FitnessTracker.ipa Payload
     artifacts:
       - FitnessTracker.ipa
+
+  android-workflow:
+    name: Android Build
+    environment:
+      node: latest
+      java: 17
+    scripts:
+      - name: Paketleri kur ve Android projesi oluştur
+        script: |
+          set -e
+          npm install
+          npx cap add android
+          npx capacitor-assets generate --android
+          npx cap sync android
+      - name: APK derle
+        script: |
+          set -e
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/debug/*.apk
