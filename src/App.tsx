@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Router as WouterRouter, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { copyText, isShareCancel, saveBackupFile } from '@/lib/native';
-import { Activity, ArrowLeft, Check, ChevronRight, Download, FolderPlus, Languages, Moon, Ruler, Settings as SettingsIcon, ShieldCheck, Sun, Trash2, Upload, X, Copy, ClipboardPaste } from 'lucide-react';
+import { Activity, ArrowLeft, Check, ChevronRight, Download, FolderPlus, Languages, Moon, Ruler, Settings as SettingsIcon, ShieldCheck, Sun, Trash2, TrendingUp, Upload, X, Copy, ClipboardPaste } from 'lucide-react';
 import { ErrorBoundary } from '@/components/error-boundary';
 
 type Language = 'en' | 'ru' | 'tr' | 'es' | 'fr';
@@ -87,8 +87,15 @@ const extraWords: Record<Language, Record<string, string>> = {
   es: { copyBackup: 'Copiar texto de la copia', backupCopied: 'Texto copiado. Pégalo en una nota o en un mensaje a ti mismo para guardarlo.', copyFailed: 'La copia fue bloqueada. Usa el botón del archivo de copia.', pasteRestore: 'Restaurar desde texto pegado', pasteTitle: 'Pega el texto de tu copia', pastePlaceholder: 'Pega aquí el texto copiado…', pasteApply: 'Restaurar desde texto', pasteClose: 'Cerrar', backupShared: 'Archivo de copia listo. Elige dónde guardarlo (Drive, Archivos, un mensaje a ti mismo…).', saveFailed: 'No se pudo crear el archivo. Prueba “Copiar texto de la copia”.' },
   fr: { copyBackup: 'Copier le texte de la sauvegarde', backupCopied: 'Texte copié. Collez-le dans une note ou un message à vous-même pour le garder.', copyFailed: 'La copie a été bloquée. Utilisez le bouton du fichier de sauvegarde.', pasteRestore: 'Restaurer depuis le texte collé', pasteTitle: 'Collez le texte de votre sauvegarde', pastePlaceholder: 'Collez ici le texte copié…', pasteApply: 'Restaurer depuis le texte', pasteClose: 'Fermer', backupShared: 'Fichier de sauvegarde prêt. Choisissez où l’enregistrer (Drive, Fichiers, un message à vous-même…).', saveFailed: 'Impossible de créer le fichier. Essayez « Copier le texte de la sauvegarde ».' },
 };
+const trendWords: Record<Language, Record<string, string>> = {
+  en: { trendTitle: 'Progress over time', trendMetric: 'Measurement', trendNeedTwo: 'Add at least two records with this measurement to see a trend.', trendLatest: 'Latest', trendVsPrevious: 'vs previous record' },
+  ru: { trendTitle: 'Прогресс во времени', trendMetric: 'Показатель', trendNeedTwo: 'Добавьте минимум две записи с этим показателем, чтобы увидеть график.', trendLatest: 'Последнее', trendVsPrevious: 'к предыдущей записи' },
+  tr: { trendTitle: 'Zaman içindeki ilerleme', trendMetric: 'Ölçü', trendNeedTwo: 'Grafik için bu ölçüyü içeren en az iki kayıt ekleyin.', trendLatest: 'Son', trendVsPrevious: 'önceki kayda göre' },
+  es: { trendTitle: 'Progreso en el tiempo', trendMetric: 'Medida', trendNeedTwo: 'Añade al menos dos registros con esta medida para ver la tendencia.', trendLatest: 'Último', trendVsPrevious: 'respecto al registro anterior' },
+  fr: { trendTitle: 'Progression dans le temps', trendMetric: 'Mesure', trendNeedTwo: 'Ajoutez au moins deux enregistrements avec cette mesure pour voir la tendance.', trendLatest: 'Dernier', trendVsPrevious: 'par rapport au précédent' },
+};
 const localeFor = (language: Language) => languages.find((item) => item.id === language)?.locale ?? 'en-US';
-const tr = (language: Language, key: string) => extraWords[language][key] ?? themeWords[language][key] ?? measurementWords[language][key] ?? scoreWords[language][key] ?? words[language][key] ?? words.en[key] ?? key;
+const tr = (language: Language, key: string) => trendWords[language][key] ?? extraWords[language][key] ?? themeWords[language][key] ?? measurementWords[language][key] ?? scoreWords[language][key] ?? words[language][key] ?? words.en[key] ?? key;
 const emptyMeasurements = (): Measurements => ({ weight: null, height: null, neck: null, waist: null, hip: null, chest: null, shoulder: null, arm: null, legs: null });
 const parseNumber = (raw: string): number | null => {
   const trimmed = raw.trim();
@@ -299,6 +306,61 @@ function AppRoot() {
   );
 }
 
+type TrendKey = FieldKey | 'pss' | 'fat' | 'normalized';
+const trendKeys: TrendKey[] = ['weight', 'waist', 'pss', 'fat', 'normalized', 'chest', 'shoulder', 'arm', 'legs', 'neck', 'hip', 'height'];
+const trendValue = (record: RecordItem, key: TrendKey, gender: Gender): number | null => {
+  if (key === 'pss' || key === 'fat' || key === 'normalized') {
+    const estimate = estimateScores(record, gender);
+    return key === 'pss' ? estimate.pss : key === 'fat' ? estimate.fat : estimate.normalized;
+  }
+  return record.values[key];
+};
+
+function TrendChart({ records, settings, t }: { records: RecordItem[]; settings: Settings; t: (key: string) => string }) {
+  const [metric, setMetric] = useState<TrendKey>('weight');
+  const language = settings.language;
+  const points = useMemo(() => records
+    .map((record) => ({ time: Date.parse(record.createdAt), value: trendValue(record, metric, settings.gender) }))
+    .filter((point): point is { time: number; value: number } => point.value !== null && Number.isFinite(point.value) && Number.isFinite(point.time))
+    .sort((a, b) => a.time - b.time), [records, metric, settings.gender]);
+  const unit = metric === 'weight' ? t('kg') : metric === 'fat' ? '%' : metric === 'pss' || metric === 'normalized' ? '' : t('cm');
+  const width = 600, height = 220, padLeft = 46, padRight = 18, padTop = 16, padBottom = 30;
+  let chart;
+  if (points.length < 2) {
+    chart = <p className="missing-note" data-testid="text-trend-empty">{t('trendNeedTwo')}</p>;
+  } else {
+    const minTime = points[0].time, maxTime = points[points.length - 1].time;
+    let minValue = Math.min(...points.map((point) => point.value));
+    let maxValue = Math.max(...points.map((point) => point.value));
+    if (minValue === maxValue) { minValue -= 1; maxValue += 1; }
+    const margin = (maxValue - minValue) * 0.12;
+    minValue -= margin; maxValue += margin;
+    const plotWidth = width - padLeft - padRight, plotHeight = height - padTop - padBottom;
+    const sx = (time: number) => maxTime === minTime ? padLeft + plotWidth / 2 : padLeft + ((time - minTime) / (maxTime - minTime)) * plotWidth;
+    const sy = (value: number) => padTop + (1 - (value - minValue) / (maxValue - minValue)) * plotHeight;
+    const path = points.map((point, index) => `${index ? 'L' : 'M'}${sx(point.time).toFixed(1)} ${sy(point.value).toFixed(1)}`).join(' ');
+    const ticks = [0, 1, 2, 3].map((index) => minValue + ((maxValue - minValue) * index) / 3);
+    const last = points[points.length - 1], previous = points[points.length - 2];
+    const diff = last.value - previous.value;
+    const shortDate = (time: number) => formatDate(new Date(time).toISOString(), language, { year: '2-digit', month: 'short', day: 'numeric' });
+    chart = <>
+      <div className="trend-summary"><span>{t('trendLatest')}</span><strong data-testid="value-trend-latest">{fmt(last.value, language, 2)}{unit ? ` ${unit}` : ''}</strong><span>{diff > 0 ? '+' : ''}{fmt(diff, language, 2)} {t('trendVsPrevious')}</span></div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="trend-svg" role="img" aria-label={`${t('trendTitle')}: ${t(metric)}`} data-testid="chart-trend">
+        {ticks.map((value) => <g key={value}><line className="trend-grid" x1={padLeft} x2={width - padRight} y1={sy(value)} y2={sy(value)} /><text className="trend-axis" x={padLeft - 8} y={sy(value) + 4} textAnchor="end">{fmt(value, language, 1)}</text></g>)}
+        <path className="trend-line" d={path} fill="none" />
+        {points.map((point, index) => <circle key={`${point.time}-${index}`} className={index === points.length - 1 ? 'trend-dot trend-dot-last' : 'trend-dot'} cx={sx(point.time)} cy={sy(point.value)} r={index === points.length - 1 ? 5 : 3.5} />)}
+        <text className="trend-axis" x={padLeft} y={height - 8} textAnchor="start">{shortDate(minTime)}</text>
+        <text className="trend-axis" x={width - padRight} y={height - 8} textAnchor="end">{shortDate(maxTime)}</text>
+      </svg>
+    </>;
+  }
+  return <section className="trend-card" data-testid="section-trend">
+    <div className="section-head"><h2 className="section-title"><TrendingUp size={17} style={{ verticalAlign: 'middle', marginRight: 8 }} />{t('trendTitle')}</h2>
+      <select className="input trend-select" value={metric} onChange={(event) => setMetric(event.target.value as TrendKey)} aria-label={t('trendMetric')} data-testid="select-trend-metric">{trendKeys.map((key) => <option value={key} key={key}>{t(key)}</option>)}</select></div>
+    {chart}
+  </section>;
+}
+
 function Dashboard({ records, latestRecord, settings, t, openNew, onOpen }: { records: RecordItem[]; latestRecord?: RecordItem; settings: Settings; t: (key: string) => string; openNew: () => void; onOpen: (id: string) => void }) {
   const latestScore = latestRecord ? estimateScores(latestRecord, settings.gender).pss : null;
   const level = latestScore === null ? '' : levelKey(latestScore);
@@ -325,6 +387,7 @@ function Dashboard({ records, latestRecord, settings, t, openNew, onOpen }: { re
             <div className="score-empty" data-testid="text-score-unavailable">{t('noScore')}</div>}
         </div>
       </div>
+      {records.length > 0 && <TrendChart records={records} settings={settings} t={t} />}
       <div className="section-head"><h2 className="section-title">{t('folders')}</h2><span className="section-note">{t('newestFirst')} · {records.length}</span></div>
       {records.length === 0 ? <div className="empty-state" data-testid="empty-records"><div className="empty-icon"><Ruler size={21} /></div><h3>{t('noRecordsTitle')}</h3><p>{t('noRecords')}</p><button type="button" className="button button-primary" onClick={openNew} data-testid="button-create-first"><FolderPlus size={16} />{t('createFolder')}</button></div> :
         <div className="record-list">{records.map((record) => {
