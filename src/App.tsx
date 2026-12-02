@@ -1,0 +1,437 @@
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Router as WouterRouter, useLocation } from 'wouter';
+import { useHashLocation } from 'wouter/use-hash-location';
+import { copyText, isShareCancel, saveBackupFile } from '@/lib/native';
+import { Activity, ArrowLeft, Check, ChevronRight, Download, FolderPlus, Languages, Moon, Ruler, Settings as SettingsIcon, ShieldCheck, Sun, Trash2, Upload, X, Copy, ClipboardPaste } from 'lucide-react';
+import { ErrorBoundary } from '@/components/error-boundary';
+
+type Language = 'en' | 'ru' | 'tr' | 'es' | 'fr';
+type Gender = 'male' | 'female' | 'unspecified';
+type Theme = 'light' | 'dark';
+type Measurements = { weight: number | null; height: number | null; neck: number | null; waist: number | null; hip: number | null; chest: number | null; shoulder: number | null; arm: number | null; legs: number | null };
+type RecordItem = { id: string; createdAt: string; values: Measurements };
+type Settings = { gender: Gender; language: Language; theme: Theme };
+type Backup = { version: 1; exportedAt: string; records: RecordItem[]; settings: Settings };
+
+const STORAGE_RECORDS = 'fitness-recorder.records.v1';
+const STORAGE_SETTINGS = 'fitness-recorder.settings.v1';
+const fieldKeys = ['weight', 'height', 'neck', 'waist', 'hip', 'chest', 'shoulder', 'arm', 'legs'] as const;
+type FieldKey = typeof fieldKeys[number];
+
+const words: Record<Language, Record<string, string>> = {
+  en: {
+    brand: 'Fitness Recorder', subbrand: 'PERSONAL FITNESS JOURNAL', navJournal: 'My journal', navSettings: 'Settings', private: 'Your records stay on this device.', breadcrumbJournal: 'YOUR JOURNAL', breadcrumbSettings: 'PREFERENCES', breadcrumbDetail: 'MEASUREMENT FOLDER',
+    today: 'A little more in tune.', greeting: 'Your body, over time.', dashboardIntro: 'A private place to notice patterns, keep your own pace, and return whenever you’re ready.', latestLevel: 'LATEST RECORD · LEVEL', noScore: 'Your level will appear when a record has the measurements needed for an estimate.', latestPss: 'LATEST PSS', score: 'PSS', folders: 'Measurement folders', newestFirst: 'NEWEST FIRST', newRecord: 'New folder', noRecordsTitle: 'A good place to begin.', noRecords: 'Create your first dated folder and add whichever measurements you have today. One is enough to save.', createFolder: 'Create a folder', record: 'record', records: 'records', measurements: 'measurements',
+    settingsTitle: 'Your preferences', settingsLead: 'A few choices that make this journal yours.', profile: 'Personal details', profileCopy: 'Used only to choose the right body-fat estimate equation. Change it any time.', gender: 'Gender', unspecified: 'Not specified', male: 'Male', female: 'Female', language: 'Language', languageCopy: 'All app text will use your selected language.', backup: 'Your data, your hands', backupCopy: 'Everything is stored locally in this browser. Export a portable backup or restore one you saved earlier.', download: 'Download JSON backup', restore: 'Restore from backup', backupTip: 'Restoring replaces current folders and preferences. You’ll be asked before anything changes.', dataLocal: 'Stored on this device only', saved: 'Saved on this device', invalidBackup: 'That file is not a valid Fitness Recorder backup. Nothing was changed.', restoreConfirm: 'This will replace all current records and preferences with the backup. Continue?', backupRestored: 'Backup restored successfully.', backupDownloaded: 'Backup downloaded.', backupFormat: 'Fitness Recorder backup · version 1',
+    newFolder: 'New measurement folder', editFolder: 'Edit measurements', folderCopy: 'Your folder is dated automatically using the day it was created.', editCopy: 'Update the measurements recorded in this folder.', saveFolder: 'Save folder', saveChanges: 'Save changes', cancel: 'Cancel', atLeastOne: 'Add at least one measurement to save this folder.', invalidNumber: 'Use a positive number with up to two decimal places.', delete: 'Delete folder', deleteTitle: 'Delete this folder?', deleteCopy: 'This folder and its measurements will be permanently removed from this device.', keepFolder: 'Keep folder', confirmDelete: 'Delete permanently', folder: 'Folder', edit: 'Edit', back: 'Back to journal', recorded: 'RECORDED', measurementList: 'Measurements', estimates: 'Body composition estimates', estimateNote: 'These calculations are estimates, not medical advice. Circumference equations can differ from direct measurement.',
+    weight: 'Weight', height: 'Height', neck: 'Neck', waist: 'Waist', hip: 'Hip', chest: 'Chest', shoulder: 'Shoulder', kg: 'kg', cm: 'cm', fat: 'Estimated FAT %', normalized: 'Normalized FFMI', pss: 'PSS', scoreOnly: 'Score', notAvailable: 'Not available yet', navyEstimate: 'U.S. Navy estimate', needInputs: 'To estimate this score, add', needGender: 'choose a gender in settings', needWeight: 'weight', needHeight: 'height', needNeck: 'neck', needWaist: 'waist', needHip: 'hip circumference', and: 'and', level: 'LEVEL', noLevel: 'Score recorded · no level below 31', beginner: 'Beginner', basic: 'Basic athlete', intermediate: 'Intermediate athlete', advanced: 'Advanced athlete', professional: 'Professional athlete', peak: 'Natural PEAK', femaleEquation: 'female circumference inputs', bodyfatUnavailable: 'Select male or female in settings to use the Navy estimate.', openFolder: 'Open measurement folder', deleteError: 'Could not read this file.',
+  },
+  ru: {
+    brand: 'Fitness Recorder', subbrand: 'ЛИЧНЫЙ ФИТНЕС-ДНЕВНИК', navJournal: 'Мой дневник', navSettings: 'Настройки', private: 'Записи хранятся только на этом устройстве.', breadcrumbJournal: 'ВАШ ДНЕВНИК', breadcrumbSettings: 'НАСТРОЙКИ', breadcrumbDetail: 'ПАПКА ИЗМЕРЕНИЙ',
+    today: 'Лучше чувствовать себя.', greeting: 'Ваше тело — в динамике.', dashboardIntro: 'Личное пространство, чтобы замечать изменения в своём ритме и возвращаться, когда удобно.', latestLevel: 'ПОСЛЕДНЯЯ ЗАПИСЬ · УРОВЕНЬ', noScore: 'Уровень появится, когда в записи будут данные для оценки.', latestPss: 'ПОСЛЕДНИЙ PSS', score: 'PSS', folders: 'Папки измерений', newestFirst: 'СНАЧАЛА НОВЫЕ', newRecord: 'Новая папка', noRecordsTitle: 'Хорошее начало.', noRecords: 'Создайте первую папку с датой и добавьте любые измерения. Для сохранения достаточно одного.', createFolder: 'Создать папку', record: 'запись', records: 'записей', measurements: 'измерений',
+    settingsTitle: 'Ваши настройки', settingsLead: 'Пара параметров, чтобы дневник был удобнее.', profile: 'Личные данные', profileCopy: 'Используются только для выбора формулы оценки жира. Настройку можно изменить в любой момент.', gender: 'Пол', unspecified: 'Не указан', male: 'Мужской', female: 'Женский', language: 'Язык', languageCopy: 'Весь текст приложения будет отображаться на выбранном языке.', backup: 'Ваши данные — под вашим контролем', backupCopy: 'Всё хранится локально в этом браузере. Скачайте резервную копию или восстановите ранее сохранённую.', download: 'Скачать JSON-копию', restore: 'Восстановить из копии', backupTip: 'Восстановление заменит текущие папки и настройки. Перед изменениями появится подтверждение.', dataLocal: 'Только на этом устройстве', saved: 'Сохранено на устройстве', invalidBackup: 'Файл не является действительной копией Fitness Recorder. Данные не изменены.', restoreConfirm: 'Заменить все текущие записи и настройки данными из копии?', backupRestored: 'Копия успешно восстановлена.', backupDownloaded: 'Резервная копия скачана.', backupFormat: 'Резервная копия Fitness Recorder · версия 1',
+    newFolder: 'Новая папка измерений', editFolder: 'Изменить измерения', folderCopy: 'Дата папки будет установлена автоматически при создании.', editCopy: 'Измените измерения, сохранённые в этой папке.', saveFolder: 'Сохранить папку', saveChanges: 'Сохранить изменения', cancel: 'Отмена', atLeastOne: 'Добавьте хотя бы одно измерение.', invalidNumber: 'Введите положительное число, не более двух знаков после запятой.', delete: 'Удалить папку', deleteTitle: 'Удалить эту папку?', deleteCopy: 'Папка и измерения будут удалены с устройства без возможности восстановления.', keepFolder: 'Оставить папку', confirmDelete: 'Удалить', folder: 'Папка', edit: 'Изменить', back: 'К дневнику', recorded: 'ДАТА ЗАПИСИ', measurementList: 'Измерения', estimates: 'Оценка состава тела', estimateNote: 'Это приблизительные оценки, а не медицинская рекомендация. Формулы окружностей могут отличаться от прямых измерений.',
+    weight: 'Вес', height: 'Рост', neck: 'Шея', waist: 'Талия', hip: 'Бёдра', chest: 'Грудь', shoulder: 'Плечи', kg: 'кг', cm: 'см', fat: 'Оценка жира %', normalized: 'Нормализованный FFMI', pss: 'PSS', scoreOnly: 'Оценка', notAvailable: 'Пока недоступно', navyEstimate: 'Оценка по формуле ВМС США', needInputs: 'Чтобы рассчитать оценку, добавьте', needGender: 'выберите пол в настройках', needWeight: 'вес', needHeight: 'рост', needNeck: 'обхват шеи', needWaist: 'обхват талии', needHip: 'обхват бёдер', and: 'и', level: 'УРОВЕНЬ', noLevel: 'Оценка записана · ниже 31 уровень не присваивается', beginner: 'Начинающий', basic: 'Базовый атлет', intermediate: 'Атлет среднего уровня', advanced: 'Продвинутый атлет', professional: 'Профессиональный атлет', peak: 'Natural PEAK', femaleEquation: 'женские измерения окружности', bodyfatUnavailable: 'Для оценки Navy выберите в настройках мужской или женский пол.', openFolder: 'Открыть папку измерений', deleteError: 'Не удалось прочитать файл.',
+  },
+  tr: {
+    brand: 'Fitness Recorder', subbrand: 'KİŞİSEL FİTNESS GÜNLÜĞÜ', navJournal: 'Günlüğüm', navSettings: 'Ayarlar', private: 'Kayıtlarınız bu cihazda kalır.', breadcrumbJournal: 'GÜNLÜĞÜNÜZ', breadcrumbSettings: 'TERCİHLER', breadcrumbDetail: 'ÖLÇÜM KLASÖRÜ',
+    today: 'Kendini biraz daha tanı.', greeting: 'Bedenin, zaman içinde.', dashboardIntro: 'Kendi ritminizde değişimleri fark etmek ve hazır olduğunuzda geri dönmek için özel bir alan.', latestLevel: 'SON KAYIT · SEVİYE', noScore: 'Tahmin için gerekli ölçümler eklendiğinde seviyeniz görünür.', latestPss: 'SON PSS', score: 'PSS', folders: 'Ölçüm klasörleri', newestFirst: 'EN YENİDEN', newRecord: 'Yeni klasör', noRecordsTitle: 'Güzel bir başlangıç.', noRecords: 'İlk tarihli klasörünüzü oluşturun ve bugünkü ölçümlerinizden istediklerinizi ekleyin. Kaydetmek için bir ölçüm yeterli.', createFolder: 'Klasör oluştur', record: 'kayıt', records: 'kayıt', measurements: 'ölçüm',
+    settingsTitle: 'Tercihleriniz', settingsLead: 'Günlüğünüzü kişiselleştiren birkaç seçim.', profile: 'Kişisel bilgiler', profileCopy: 'Yalnızca uygun vücut yağı tahmin denklemini seçmek için kullanılır. İstediğiniz zaman değiştirebilirsiniz.', gender: 'Cinsiyet', unspecified: 'Belirtilmedi', male: 'Erkek', female: 'Kadın', language: 'Dil', languageCopy: 'Uygulamadaki tüm metin seçtiğiniz dili kullanır.', backup: 'Verileriniz sizin kontrolünüzde', backupCopy: 'Her şey bu tarayıcıda yerel olarak saklanır. Yedek indirin veya önceden kaydettiğiniz yedeği geri yükleyin.', download: 'JSON yedeğini indir', restore: 'Yedekten geri yükle', backupTip: 'Geri yükleme mevcut klasörleri ve tercihleri değiştirir. Değişiklikten önce onayınız istenir.', dataLocal: 'Yalnızca bu cihazda saklanır', saved: 'Bu cihaza kaydedildi', invalidBackup: 'Bu geçerli bir Fitness Recorder yedeği değil. Hiçbir şey değiştirilmedi.', restoreConfirm: 'Tüm kayıtlar ve tercihler yedekteki verilerle değiştirilsin mi?', backupRestored: 'Yedek başarıyla geri yüklendi.', backupDownloaded: 'Yedek indirildi.', backupFormat: 'Fitness Recorder yedeği · sürüm 1',
+    newFolder: 'Yeni ölçüm klasörü', editFolder: 'Ölçümleri düzenle', folderCopy: 'Klasörün tarihi oluşturulduğu güne göre otomatik belirlenir.', editCopy: 'Bu klasördeki ölçümleri güncelleyin.', saveFolder: 'Klasörü kaydet', saveChanges: 'Değişiklikleri kaydet', cancel: 'Vazgeç', atLeastOne: 'Kaydetmek için en az bir ölçüm ekleyin.', invalidNumber: 'En fazla iki ondalık basamaklı pozitif bir sayı girin.', delete: 'Klasörü sil', deleteTitle: 'Bu klasör silinsin mi?', deleteCopy: 'Klasör ve ölçümleri bu cihazdan kalıcı olarak silinecek.', keepFolder: 'Klasörü tut', confirmDelete: 'Kalıcı olarak sil', folder: 'Klasör', edit: 'Düzenle', back: 'Günlüğe dön', recorded: 'KAYIT TARİHİ', measurementList: 'Ölçümler', estimates: 'Vücut kompozisyonu tahminleri', estimateNote: 'Bunlar tahmindir, tıbbi tavsiye değildir. Çevre denklemleri doğrudan ölçümlerden farklı olabilir.',
+    weight: 'Ağırlık', height: 'Boy', neck: 'Boyun', waist: 'Bel', hip: 'Kalça', chest: 'Göğüs', shoulder: 'Omuz', kg: 'kg', cm: 'cm', fat: 'Tahmini yağ %', normalized: 'Normalize FFMI', pss: 'PSS', scoreOnly: 'Puan', notAvailable: 'Henüz mevcut değil', navyEstimate: 'ABD Donanması tahmini', needInputs: 'Bu puanı tahmin etmek için ekleyin:', needGender: 'ayarlardan bir cinsiyet seçin', needWeight: 'ağırlık', needHeight: 'boy', needNeck: 'boyun', needWaist: 'bel', needHip: 'kalça çevresi', and: 've', level: 'SEVİYE', noLevel: 'Puan kaydedildi · 31 altında seviye yok', beginner: 'Başlangıç', basic: 'Temel atlet', intermediate: 'Orta seviye atlet', advanced: 'İleri seviye atlet', professional: 'Profesyonel atlet', peak: 'Natural PEAK', femaleEquation: 'kadın çevre ölçümleri', bodyfatUnavailable: 'Navy tahmini için ayarlardan erkek veya kadın seçin.', openFolder: 'Ölçüm klasörünü aç', deleteError: 'Dosya okunamadı.',
+  },
+  es: {
+    brand: 'Fitness Recorder', subbrand: 'DIARIO PERSONAL DE FITNESS', navJournal: 'Mi diario', navSettings: 'Ajustes', private: 'Tus registros permanecen en este dispositivo.', breadcrumbJournal: 'TU DIARIO', breadcrumbSettings: 'PREFERENCIAS', breadcrumbDetail: 'CARPETA DE MEDIDAS',
+    today: 'Conócete un poco mejor.', greeting: 'Tu cuerpo, con el tiempo.', dashboardIntro: 'Un espacio privado para observar patrones, seguir tu ritmo y volver cuando quieras.', latestLevel: 'ÚLTIMO REGISTRO · NIVEL', noScore: 'Tu nivel aparecerá cuando un registro incluya los datos necesarios para estimarlo.', latestPss: 'ÚLTIMO PSS', score: 'PSS', folders: 'Carpetas de medidas', newestFirst: 'MÁS RECIENTES', newRecord: 'Nueva carpeta', noRecordsTitle: 'Un buen lugar para empezar.', noRecords: 'Crea tu primera carpeta con fecha y añade las medidas que tengas hoy. Basta con una para guardar.', createFolder: 'Crear carpeta', record: 'registro', records: 'registros', measurements: 'medidas',
+    settingsTitle: 'Tus preferencias', settingsLead: 'Un par de opciones para hacer tuyo este diario.', profile: 'Datos personales', profileCopy: 'Solo se usan para elegir la ecuación adecuada de estimación de grasa corporal. Puedes cambiarlos cuando quieras.', gender: 'Género', unspecified: 'Sin especificar', male: 'Masculino', female: 'Femenino', language: 'Idioma', languageCopy: 'Todo el texto de la aplicación usará el idioma seleccionado.', backup: 'Tus datos, en tus manos', backupCopy: 'Todo se guarda localmente en este navegador. Exporta una copia o restaura una que hayas guardado.', download: 'Descargar copia JSON', restore: 'Restaurar copia', backupTip: 'Al restaurar se reemplazarán las carpetas y preferencias actuales. Pediremos confirmación antes.', dataLocal: 'Guardado solo en este dispositivo', saved: 'Guardado en este dispositivo', invalidBackup: 'El archivo no es una copia válida de Fitness Recorder. No se ha cambiado nada.', restoreConfirm: '¿Quieres reemplazar todos los registros y preferencias con la copia?', backupRestored: 'Copia restaurada correctamente.', backupDownloaded: 'Copia descargada.', backupFormat: 'Copia de Fitness Recorder · versión 1',
+    newFolder: 'Nueva carpeta de medidas', editFolder: 'Editar medidas', folderCopy: 'La fecha de la carpeta se asigna automáticamente al crearla.', editCopy: 'Actualiza las medidas guardadas en esta carpeta.', saveFolder: 'Guardar carpeta', saveChanges: 'Guardar cambios', cancel: 'Cancelar', atLeastOne: 'Añade al menos una medida para guardar esta carpeta.', invalidNumber: 'Usa un número positivo con hasta dos decimales.', delete: 'Eliminar carpeta', deleteTitle: '¿Eliminar esta carpeta?', deleteCopy: 'La carpeta y sus medidas se eliminarán permanentemente de este dispositivo.', keepFolder: 'Conservar carpeta', confirmDelete: 'Eliminar definitivamente', folder: 'Carpeta', edit: 'Editar', back: 'Volver al diario', recorded: 'FECHA DEL REGISTRO', measurementList: 'Medidas', estimates: 'Estimaciones de composición corporal', estimateNote: 'Son estimaciones, no consejos médicos. Las ecuaciones de perímetros pueden diferir de una medición directa.',
+    weight: 'Peso', height: 'Altura', neck: 'Cuello', waist: 'Cintura', hip: 'Cadera', chest: 'Pecho', shoulder: 'Hombros', kg: 'kg', cm: 'cm', fat: 'Grasa estimada %', normalized: 'FFMI normalizado', pss: 'PSS', scoreOnly: 'Puntuación', notAvailable: 'Aún no disponible', navyEstimate: 'Estimación de la Marina de EE. UU.', needInputs: 'Para estimar esta puntuación, añade', needGender: 'elige un género en ajustes', needWeight: 'peso', needHeight: 'altura', needNeck: 'cuello', needWaist: 'cintura', needHip: 'perímetro de cadera', and: 'y', level: 'NIVEL', noLevel: 'Puntuación registrada · sin nivel por debajo de 31', beginner: 'Principiante', basic: 'Atleta básico', intermediate: 'Atleta intermedio', advanced: 'Atleta avanzado', professional: 'Atleta profesional', peak: 'Natural PEAK', femaleEquation: 'medidas de perímetro femenino', bodyfatUnavailable: 'Selecciona masculino o femenino en ajustes para usar la estimación Navy.', openFolder: 'Abrir carpeta de medidas', deleteError: 'No se pudo leer este archivo.',
+  },
+  fr: {
+    brand: 'Fitness Recorder', subbrand: 'JOURNAL DE FITNESS PERSONNEL', navJournal: 'Mon journal', navSettings: 'Réglages', private: 'Vos données restent sur cet appareil.', breadcrumbJournal: 'VOTRE JOURNAL', breadcrumbSettings: 'PRÉFÉRENCES', breadcrumbDetail: 'DOSSIER DE MESURES',
+    today: 'Mieux vous connaître.', greeting: 'Votre corps, au fil du temps.', dashboardIntro: 'Un espace personnel pour observer les évolutions, avancer à votre rythme et revenir quand vous le souhaitez.', latestLevel: 'DERNIER RELEVÉ · NIVEAU', noScore: 'Votre niveau apparaîtra dès qu’un relevé contiendra les données nécessaires à une estimation.', latestPss: 'DERNIER PSS', score: 'PSS', folders: 'Dossiers de mesures', newestFirst: 'PLUS RÉCENTS', newRecord: 'Nouveau dossier', noRecordsTitle: 'Un bon point de départ.', noRecords: 'Créez votre premier dossier daté et ajoutez les mesures dont vous disposez. Une seule suffit pour enregistrer.', createFolder: 'Créer un dossier', record: 'relevé', records: 'relevés', measurements: 'mesures',
+    settingsTitle: 'Vos préférences', settingsLead: 'Quelques choix pour personnaliser votre journal.', profile: 'Informations personnelles', profileCopy: 'Utilisées uniquement pour choisir l’équation adaptée d’estimation de la masse grasse. Modifiables à tout moment.', gender: 'Genre', unspecified: 'Non précisé', male: 'Homme', female: 'Femme', language: 'Langue', languageCopy: 'Tous les textes de l’application utiliseront la langue choisie.', backup: 'Vos données, votre choix', backupCopy: 'Tout est stocké localement dans ce navigateur. Exportez une sauvegarde ou restaurez-en une déjà enregistrée.', download: 'Télécharger la sauvegarde JSON', restore: 'Restaurer une sauvegarde', backupTip: 'La restauration remplacera les dossiers et préférences actuels. Une confirmation sera demandée.', dataLocal: 'Stocké uniquement sur cet appareil', saved: 'Enregistré sur cet appareil', invalidBackup: 'Ce fichier n’est pas une sauvegarde Fitness Recorder valide. Aucune donnée n’a été modifiée.', restoreConfirm: 'Remplacer tous les relevés et préférences actuels par ceux de la sauvegarde ?', backupRestored: 'Sauvegarde restaurée.', backupDownloaded: 'Sauvegarde téléchargée.', backupFormat: 'Sauvegarde Fitness Recorder · version 1',
+    newFolder: 'Nouveau dossier de mesures', editFolder: 'Modifier les mesures', folderCopy: 'La date du dossier est automatiquement définie lors de sa création.', editCopy: 'Modifiez les mesures enregistrées dans ce dossier.', saveFolder: 'Enregistrer le dossier', saveChanges: 'Enregistrer les modifications', cancel: 'Annuler', atLeastOne: 'Ajoutez au moins une mesure pour enregistrer ce dossier.', invalidNumber: 'Saisissez un nombre positif avec deux décimales maximum.', delete: 'Supprimer le dossier', deleteTitle: 'Supprimer ce dossier ?', deleteCopy: 'Ce dossier et ses mesures seront définitivement supprimés de cet appareil.', keepFolder: 'Conserver le dossier', confirmDelete: 'Supprimer définitivement', folder: 'Dossier', edit: 'Modifier', back: 'Retour au journal', recorded: 'DATE DU RELEVÉ', measurementList: 'Mesures', estimates: 'Estimations de composition corporelle', estimateNote: 'Ces calculs sont des estimations, pas un avis médical. Les équations de circonférence peuvent différer d’une mesure directe.',
+    weight: 'Poids', height: 'Taille', neck: 'Cou', waist: 'Tour de taille', hip: 'Hanches', chest: 'Poitrine', shoulder: 'Épaules', kg: 'kg', cm: 'cm', fat: 'Masse grasse estimée %', normalized: 'FFMI normalisé', pss: 'PSS', scoreOnly: 'Score', notAvailable: 'Pas encore disponible', navyEstimate: 'Estimation de l’US Navy', needInputs: 'Pour estimer ce score, ajoutez', needGender: 'choisissez un genre dans les réglages', needWeight: 'poids', needHeight: 'taille', needNeck: 'tour de cou', needWaist: 'tour de taille', needHip: 'tour de hanches', and: 'et', level: 'NIVEAU', noLevel: 'Score enregistré · aucun niveau sous 31', beginner: 'Débutant', basic: 'Athlète débutant', intermediate: 'Athlète intermédiaire', advanced: 'Athlète avancé', professional: 'Athlète professionnel', peak: 'Natural PEAK', femaleEquation: 'mesures de circonférence féminines', bodyfatUnavailable: 'Choisissez homme ou femme dans les réglages pour utiliser l’estimation Navy.', openFolder: 'Ouvrir le dossier de mesures', deleteError: 'Impossible de lire ce fichier.',
+  },
+};
+
+const languages: { id: Language; name: string; locale: string }[] = [
+  { id: 'en', name: 'English', locale: 'en-US' }, { id: 'ru', name: 'Русский', locale: 'ru-RU' }, { id: 'tr', name: 'Türkçe', locale: 'tr-TR' }, { id: 'es', name: 'Español', locale: 'es-ES' }, { id: 'fr', name: 'Français', locale: 'fr-FR' },
+];
+const scoreWords: Record<Language, Record<string, string>> = {
+  en: { newbie: 'Newbie', possibleSteroid: 'Possible Steroid Use', levelProgress: 'Progress in this level', highScoreNote: 'A high score alone is not proof of steroid use.' },
+  ru: { newbie: 'Новичок', possibleSteroid: 'Возможное употребление стероидов', levelProgress: 'Прогресс на этом уровне', highScoreNote: 'Высокая оценка сама по себе не доказывает употребление стероидов.' },
+  tr: { newbie: 'Acemi', possibleSteroid: 'Olası steroid kullanımı', levelProgress: 'Bu seviyedeki ilerleme', highScoreNote: 'Yüksek puan tek başına steroid kullanımını kanıtlamaz.' },
+  es: { newbie: 'Novato', possibleSteroid: 'Posible uso de esteroides', levelProgress: 'Progreso en este nivel', highScoreNote: 'Una puntuación alta no demuestra por sí sola el uso de esteroides.' },
+  fr: { newbie: 'Novice', possibleSteroid: 'Usage possible de stéroïdes', levelProgress: 'Progression dans ce niveau', highScoreNote: 'Un score élevé ne prouve pas à lui seul l’usage de stéroïdes.' },
+};
+const measurementWords: Record<Language, Record<string, string>> = {
+  en: { arm: 'Arm', legs: 'Legs' },
+  ru: { arm: 'Рука', legs: 'Ноги' },
+  tr: { arm: 'Kol', legs: 'Bacaklar' },
+  es: { arm: 'Brazo', legs: 'Piernas' },
+  fr: { arm: 'Bras', legs: 'Jambes' },
+};
+const themeWords: Record<Language, Record<string, string>> = {
+  en: { appearance: 'Appearance', appearanceCopy: 'Choose a light or dark look for your journal.', lightMode: 'Light', darkMode: 'Dark', switchToLight: 'Switch to light mode', switchToDark: 'Switch to dark mode' },
+  ru: { appearance: 'Оформление', appearanceCopy: 'Выберите светлое или тёмное оформление дневника.', lightMode: 'Светлое', darkMode: 'Тёмное', switchToLight: 'Включить светлое оформление', switchToDark: 'Включить тёмное оформление' },
+  tr: { appearance: 'Görünüm', appearanceCopy: 'Günlüğünüz için açık veya koyu görünümü seçin.', lightMode: 'Açık', darkMode: 'Koyu', switchToLight: 'Açık görünüme geç', switchToDark: 'Koyu görünüme geç' },
+  es: { appearance: 'Apariencia', appearanceCopy: 'Elige un tema claro u oscuro para tu diario.', lightMode: 'Claro', darkMode: 'Oscuro', switchToLight: 'Cambiar al tema claro', switchToDark: 'Cambiar al tema oscuro' },
+  fr: { appearance: 'Apparence', appearanceCopy: 'Choisissez un thème clair ou sombre pour votre journal.', lightMode: 'Clair', darkMode: 'Sombre', switchToLight: 'Passer au thème clair', switchToDark: 'Passer au thème sombre' },
+};
+const extraWords: Record<Language, Record<string, string>> = {
+  en: { copyBackup: 'Copy backup text', backupCopied: 'Backup text copied. Paste it into a note or a message to yourself to keep it safe.', copyFailed: 'Copying was blocked. Use the backup file button instead.', pasteRestore: 'Restore from pasted text', pasteTitle: 'Paste your backup text', pastePlaceholder: 'Paste the copied backup text here…', pasteApply: 'Restore from text', pasteClose: 'Close', backupShared: 'Backup file ready. Choose where to save it (Drive, Files, a message to yourself…).', saveFailed: 'Could not create the backup file. Try “Copy backup text”.' },
+  ru: { copyBackup: 'Скопировать текст резервной копии', backupCopied: 'Текст копии скопирован. Вставьте его в заметку или сообщение самому себе.', copyFailed: 'Копирование заблокировано. Используйте кнопку файла резервной копии.', pasteRestore: 'Восстановить из вставленного текста', pasteTitle: 'Вставьте текст резервной копии', pastePlaceholder: 'Вставьте сюда скопированный текст…', pasteApply: 'Восстановить из текста', pasteClose: 'Закрыть', backupShared: 'Файл копии готов. Выберите, куда сохранить (Диск, Файлы, сообщение себе…).', saveFailed: 'Не удалось создать файл копии. Попробуйте «Скопировать текст резервной копии».' },
+  tr: { copyBackup: 'Yedek metnini kopyala', backupCopied: 'Yedek metni kopyalandı. Güvenli tutmak için bir nota veya kendinize bir mesaja yapıştırın.', copyFailed: 'Kopyalama engellendi. Bunun yerine yedek dosyası düğmesini kullanın.', pasteRestore: 'Yapıştırılan metinden geri yükle', pasteTitle: 'Yedek metninizi yapıştırın', pastePlaceholder: 'Kopyaladığınız yedek metnini buraya yapıştırın…', pasteApply: 'Metinden geri yükle', pasteClose: 'Kapat', backupShared: 'Yedek dosyası hazır. Nereye kaydedeceğinizi seçin (Drive, Dosyalar, kendinize mesaj…).', saveFailed: 'Yedek dosyası oluşturulamadı. “Yedek metnini kopyala” seçeneğini deneyin.' },
+  es: { copyBackup: 'Copiar texto de la copia', backupCopied: 'Texto copiado. Pégalo en una nota o en un mensaje a ti mismo para guardarlo.', copyFailed: 'La copia fue bloqueada. Usa el botón del archivo de copia.', pasteRestore: 'Restaurar desde texto pegado', pasteTitle: 'Pega el texto de tu copia', pastePlaceholder: 'Pega aquí el texto copiado…', pasteApply: 'Restaurar desde texto', pasteClose: 'Cerrar', backupShared: 'Archivo de copia listo. Elige dónde guardarlo (Drive, Archivos, un mensaje a ti mismo…).', saveFailed: 'No se pudo crear el archivo. Prueba “Copiar texto de la copia”.' },
+  fr: { copyBackup: 'Copier le texte de la sauvegarde', backupCopied: 'Texte copié. Collez-le dans une note ou un message à vous-même pour le garder.', copyFailed: 'La copie a été bloquée. Utilisez le bouton du fichier de sauvegarde.', pasteRestore: 'Restaurer depuis le texte collé', pasteTitle: 'Collez le texte de votre sauvegarde', pastePlaceholder: 'Collez ici le texte copié…', pasteApply: 'Restaurer depuis le texte', pasteClose: 'Fermer', backupShared: 'Fichier de sauvegarde prêt. Choisissez où l’enregistrer (Drive, Fichiers, un message à vous-même…).', saveFailed: 'Impossible de créer le fichier. Essayez « Copier le texte de la sauvegarde ».' },
+};
+const localeFor = (language: Language) => languages.find((item) => item.id === language)?.locale ?? 'en-US';
+const tr = (language: Language, key: string) => extraWords[language][key] ?? themeWords[language][key] ?? measurementWords[language][key] ?? scoreWords[language][key] ?? words[language][key] ?? words.en[key] ?? key;
+const emptyMeasurements = (): Measurements => ({ weight: null, height: null, neck: null, waist: null, hip: null, chest: null, shoulder: null, arm: null, legs: null });
+const parseNumber = (raw: string): number | null => {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(trimmed)) return Number.NaN;
+  const parsed = Number(trimmed.replace(',', '.'));
+  return parsed > 0 ? parsed : Number.NaN;
+};
+const fmt = (value: number, language: Language, digits = 1) => new Intl.NumberFormat(localeFor(language), { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(value);
+const estimateBodyFat = (item: RecordItem, gender: Gender): number | null => {
+  const v = item.values;
+  if (!v.height || !v.neck || !v.waist || gender === 'unspecified') return null;
+  if (gender === 'male') {
+    if (v.waist <= v.neck) return null;
+    const inches = (centimeters: number) => centimeters / 2.54;
+    const estimate = 86.010 * Math.log10(inches(v.waist - v.neck)) - 70.041 * Math.log10(inches(v.height)) + 36.76;
+    return Number.isFinite(estimate) ? estimate : null;
+  }
+  if (!v.hip || v.waist + v.hip <= v.neck) return null;
+  const denominator = 1.29579 - 0.35004 * Math.log10(v.waist + v.hip - v.neck) + 0.22100 * Math.log10(v.height);
+  const estimate = 495 / denominator - 450;
+  return Number.isFinite(estimate) ? estimate : null;
+};
+const estimateScores = (item: RecordItem, gender: Gender) => {
+  const fat = estimateBodyFat(item, gender);
+  const { weight, height } = item.values;
+  if (fat === null || !weight || !height) return { fat, normalized: null as number | null, pss: null as number | null };
+  const heightM = height / 100;
+  const ffmi = weight * (1 - fat / 100) / (heightM * heightM);
+  const normalized = ffmi + (gender === 'female' ? 6.0 : 6.1) * (1.8 - heightM);
+  const ffmiBaseline = gender === 'female' ? 11.0 : 15.4;
+  const referenceBodyFat = gender === 'female' ? 22.0 : 15.0;
+  const d = referenceBodyFat - fat;
+  const correctedFat = d < 0
+    ? 0.75 * d - 0.005 * d * d
+    : 2.0 * d + 0.08 * d * d;
+  const rawPss = 10 * (normalized - ffmiBaseline) + correctedFat;
+  const pss = gender === 'female' ? Math.max(0, rawPss) : rawPss;
+  return { fat, normalized, pss };
+};
+type ScoreLevel = 'newbie' | 'beginner' | 'basic' | 'intermediate' | 'advanced' | 'professional' | 'peak' | 'possibleSteroid';
+type ScoreBand = { min: number; max: number };
+const scoreBands: Partial<Record<ScoreLevel, ScoreBand>> = {
+  beginner: { min: 31, max: 42 },
+  basic: { min: 42, max: 55 },
+  intermediate: { min: 55, max: 70 },
+  advanced: { min: 70, max: 78 },
+  professional: { min: 78, max: 94 },
+  peak: { min: 94, max: 110 },
+};
+const levelKey = (score: number): ScoreLevel => score < 31 ? 'newbie' :
+    score > 110 ? 'possibleSteroid' :
+    score < 42 ? 'beginner' :
+    score < 55 ? 'basic' :
+    score < 70 ? 'intermediate' :
+    score < 78 ? 'advanced' :
+    score < 94 ? 'professional' : 'peak';
+const formatDate = (date: string, language: Language, options: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'long', day: 'numeric' }) => new Intl.DateTimeFormat(localeFor(language), options).format(new Date(date));
+
+function LevelProgress({ score, language, t, testId, className = '' }: { score: number; language: Language; t: (key: string) => string; testId: string; className?: string }) {
+  const level = levelKey(score);
+  const band = scoreBands[level];
+  if (!band) return null;
+  const progress = Math.max(0, Math.min(100, ((score - band.min) / (band.max - band.min)) * 100));
+  return <div className={`level-progress ${className}`} data-testid={testId}>
+    <div className="level-progress-meta"><span>{t('levelProgress')}</span><span>{fmt(band.min, language)} / {fmt(band.max, language)}</span></div>
+    <div className="level-progress-track" role="progressbar" aria-label={`${t(level)} — ${t('levelProgress')}`} aria-valuemin={band.min} aria-valuemax={band.max} aria-valuenow={score} data-testid={`${testId}-bar`}>
+      <span className="level-progress-fill" style={{ width: `${progress}%` }} />
+    </div>
+  </div>;
+}
+
+function readLocal<T>(key: string, fallback: T): T {
+  try { const value = localStorage.getItem(key); return value ? JSON.parse(value) as T : fallback; } catch { return fallback; }
+}
+
+function AppRoot() {
+  const [location, setLocation] = useLocation();
+  const [records, setRecords] = useState<RecordItem[]>(() => readLocal<RecordItem[]>(STORAGE_RECORDS, []).map((record) => ({ ...record, values: { ...emptyMeasurements(), ...record.values } })));
+  const [settings, setSettings] = useState<Settings>(() => ({
+    gender: 'unspecified',
+    language: 'en',
+    theme: 'light',
+    ...readLocal<Partial<Settings>>(STORAGE_SETTINGS, {}),
+  }));
+  const [editor, setEditor] = useState<{ mode: 'new' | 'edit'; record?: RecordItem } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [toast, setToast] = useState('');
+  const [formError, setFormError] = useState('');
+  const [restoreError, setRestoreError] = useState('');
+  const [restoreSuccess, setRestoreSuccess] = useState('');
+  const importInput = useRef<HTMLInputElement>(null);
+  const t = (key: string) => tr(settings.language, key);
+
+  useEffect(() => { localStorage.setItem(STORAGE_RECORDS, JSON.stringify(records)); }, [records]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
+    document.documentElement.classList.toggle('dark', settings.theme === 'dark');
+  }, [settings]);
+  useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 2600); return () => window.clearTimeout(timer); }, [toast]);
+
+  const sortedRecords = useMemo(() => [...records].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [records]);
+  const latestRecord = sortedRecords[0];
+  const activeId = location.startsWith('/records/') ? decodeURIComponent(location.slice('/records/'.length)) : '';
+  const activeRecord = records.find((item) => item.id === activeId);
+  const isSettings = location === '/settings';
+  const isDetail = location.startsWith('/records/');
+  const goHome = () => setLocation('/');
+  const openNew = () => { setFormError(''); setEditor({ mode: 'new' }); };
+  const openEdit = (record: RecordItem) => { setFormError(''); setEditor({ mode: 'edit', record }); };
+  const saveRecord = (rawValues: Record<FieldKey, string>) => {
+    const parsed = {} as Measurements;
+    for (const field of fieldKeys) {
+      const value = parseNumber(rawValues[field]);
+      if (Number.isNaN(value)) { setFormError(t('invalidNumber')); return; }
+      parsed[field] = value;
+    }
+    if (fieldKeys.every((field) => parsed[field] === null)) { setFormError(t('atLeastOne')); return; }
+    if (editor?.mode === 'edit' && editor.record) {
+      setRecords((current) => current.map((item) => item.id === editor.record?.id ? { ...item, values: parsed } : item));
+    } else {
+      const now = new Date();
+      const item: RecordItem = { id: `${now.getTime()}-${Math.random().toString(36).slice(2, 8)}`, createdAt: now.toISOString(), values: parsed };
+      setRecords((current) => [...current, item]);
+      setLocation(`/records/${encodeURIComponent(item.id)}`);
+    }
+    setEditor(null); setToast(t('saved'));
+  };
+  const removeRecord = () => {
+    if (!activeRecord) return;
+    setRecords((current) => current.filter((item) => item.id !== activeRecord.id));
+    setConfirmDelete(false); setLocation('/'); setToast(t('saved'));
+  };
+  const updateSettings = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
+  const buildBackup = (): string => {
+    const payload: Backup = { version: 1, exportedAt: new Date().toISOString(), records, settings };
+    return JSON.stringify(payload, null, 2);
+  };
+  const exportBackup = async () => {
+    setRestoreError(''); setRestoreSuccess('');
+    try {
+      const result = await saveBackupFile(`fitness-recorder-${new Date().toISOString().slice(0, 10)}.json`, buildBackup());
+      setRestoreSuccess(t(result === 'shared' ? 'backupShared' : 'backupDownloaded'));
+    } catch (error) {
+      if (!isShareCancel(error)) setRestoreError(t('saveFailed'));
+    }
+  };
+  const copyBackup = async () => {
+    setRestoreError(''); setRestoreSuccess('');
+    if (await copyText(buildBackup())) setRestoreSuccess(t('backupCopied')); else setRestoreError(t('copyFailed'));
+  };
+  const applyBackup = (raw: string): boolean => {
+    setRestoreError(''); setRestoreSuccess('');
+    try {
+      const value = JSON.parse(raw.trim()) as Partial<Backup>;
+      const validSettings = value.settings && ['male', 'female', 'unspecified'].includes(value.settings.gender) && ['en', 'ru', 'tr', 'es', 'fr'].includes(value.settings.language) && (value.settings.theme == null || ['light', 'dark'].includes(value.settings.theme));
+      const validRecords = Array.isArray(value.records) && value.records.every((item) => item && typeof item.id === 'string' && typeof item.createdAt === 'string' && !Number.isNaN(Date.parse(item.createdAt)) && item.values && fieldKeys.every((field) => item.values[field] == null || (typeof item.values[field] === 'number' && Number.isFinite(item.values[field]) && item.values[field] > 0)));
+      if (value.version !== 1 || !validSettings || !validRecords) throw new Error('invalid');
+      if (!window.confirm(t('restoreConfirm'))) return false;
+      const restoredRecords = (value.records as RecordItem[]).map((record) => ({ ...record, values: { ...emptyMeasurements(), ...record.values } }));
+      const importedSettings = value.settings as Settings;
+      const restoredSettings = { ...importedSettings, theme: importedSettings.theme ?? 'light' };
+      setRecords(restoredRecords); setSettings(restoredSettings);
+      setRestoreSuccess(tr(importedSettings.language, 'backupRestored'));
+      return true;
+    } catch { setRestoreError(t('invalidBackup')); return false; }
+  };
+  const importBackup = async (file?: File) => {
+    if (!file) return;
+    try { applyBackup(await file.text()); } catch { setRestoreError(t('invalidBackup')); }
+    if (importInput.current) importInput.current.value = '';
+  };
+
+  return (
+    <div className="app-shell">
+      <aside className="side-rail">
+        <div className="brand">
+          <div className="brand-mark"><Activity size={19} strokeWidth={2.4} /></div>
+          <div><div className="brand-name">{t('brand')}</div><span className="brand-sub">{t('subbrand')}</span></div>
+        </div>
+        <div className="nav-label">{t('today')}</div>
+        <nav className="nav-links" aria-label={t('today')}>
+          <button type="button" className={`nav-link ${!isSettings ? 'active' : ''}`} data-testid="nav-journal" onClick={goHome}><Ruler size={17} />{t('navJournal')}</button>
+          <button type="button" className={`nav-link ${isSettings ? 'active' : ''}`} data-testid="nav-settings" onClick={() => setLocation('/settings')}><SettingsIcon size={17} />{t('navSettings')}</button>
+        </nav>
+        <div className="rail-note"><ShieldCheck size={17} style={{ marginBottom: 9 }} /><br />{t('private')}</div>
+      </aside>
+      <main className="main-area">
+        <header className="topbar">
+          <div className="breadcrumb">{isSettings ? t('breadcrumbSettings') : isDetail ? t('breadcrumbDetail') : t('breadcrumbJournal')}</div>
+          <div className="topbar-actions">
+            <div className="top-meta"><span className="status-dot" />{t('dataLocal')}</div>
+            <button type="button" className="theme-toggle-button" onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })} aria-label={t(settings.theme === 'dark' ? 'switchToLight' : 'switchToDark')} data-testid="button-toggle-theme">
+              {settings.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              <span>{t(settings.theme === 'dark' ? 'lightMode' : 'darkMode')}</span>
+            </button>
+          </div>
+        </header>
+        {isSettings ? <SettingsPage t={t} settings={settings} updateSettings={updateSettings} exportBackup={exportBackup} copyBackup={copyBackup} restoreText={applyBackup} onImport={importBackup} importInput={importInput} restoreError={restoreError} restoreSuccess={restoreSuccess} /> :
+          isDetail && activeRecord ? <DetailPage record={activeRecord} settings={settings} t={t} openEdit={() => openEdit(activeRecord)} onDelete={() => setConfirmDelete(true)} goHome={goHome} /> :
+            isDetail ? <NotFound t={t} goHome={goHome} /> :
+              <Dashboard records={sortedRecords} latestRecord={latestRecord} settings={settings} t={t} openNew={openNew} onOpen={(id) => setLocation(`/records/${encodeURIComponent(id)}`)} />}
+      </main>
+      {editor && <RecordEditor editor={editor} t={t} onClose={() => setEditor(null)} onSave={saveRecord} error={formError} />}
+      {confirmDelete && activeRecord && <ConfirmDialog t={t} onCancel={() => setConfirmDelete(false)} onConfirm={removeRecord} />}
+      {toast && <div className="toast-message" role="status" data-testid="status-toast">{toast}</div>}
+    </div>
+  );
+}
+
+function Dashboard({ records, latestRecord, settings, t, openNew, onOpen }: { records: RecordItem[]; latestRecord?: RecordItem; settings: Settings; t: (key: string) => string; openNew: () => void; onOpen: (id: string) => void }) {
+  const latestScore = latestRecord ? estimateScores(latestRecord, settings.gender).pss : null;
+  const level = latestScore === null ? '' : levelKey(latestScore);
+  return (
+    <section className="content">
+      <div className="heading-row">
+        <div><div className="eyebrow">{t('today')}</div><h1 className="page-heading">{t('greeting')}</h1><p className="lead">{t('dashboardIntro')}</p></div>
+        {records.length > 0 && <button type="button" className="button button-primary" onClick={openNew} data-testid="button-new-folder"><FolderPlus size={17} />{t('newRecord')}</button>}
+      </div>
+      <div className="hero-panel">
+        <div className="hero-copy"><div className="hero-overline">{t('latestLevel')}</div>
+          {level ? <><h2 className="hero-title" data-testid="text-latest-level">{t(level)}</h2><p>{t('score')}: {fmt(latestScore ?? 0, settings.language)} · {latestRecord ? formatDate(latestRecord.createdAt, settings.language) : ''}</p></> :
+            latestScore !== null ? <><h2 className="hero-title">{t('noLevel')}</h2><p>{t('score')}: {fmt(latestScore, settings.language)} · {latestRecord ? formatDate(latestRecord.createdAt, settings.language) : ''}</p></> :
+            <><h2 className="hero-title">{latestRecord ? t('noScore') : t('today')}</h2><p>{latestRecord ? t('noScore') : t('dashboardIntro')}</p></>}
+        </div>
+        <div className="hero-score">
+          <span className="score-caption">{t('latestPss')}</span>
+          {latestScore !== null ? <>
+            <div className="score-value" data-testid="value-latest-pss">{fmt(latestScore, settings.language)}</div>
+            <div className="score-level" data-testid="text-latest-score-level">{t(level)}</div>
+            <LevelProgress score={latestScore} language={settings.language} t={t} testId="progress-latest-level" className="hero-level-progress" />
+            {level === 'possibleSteroid' && <p className="score-safety-note" data-testid="text-high-score-note">{t('highScoreNote')}</p>}
+          </> :
+            <div className="score-empty" data-testid="text-score-unavailable">{t('noScore')}</div>}
+        </div>
+      </div>
+      <div className="section-head"><h2 className="section-title">{t('folders')}</h2><span className="section-note">{t('newestFirst')} · {records.length}</span></div>
+      {records.length === 0 ? <div className="empty-state" data-testid="empty-records"><div className="empty-icon"><Ruler size={21} /></div><h3>{t('noRecordsTitle')}</h3><p>{t('noRecords')}</p><button type="button" className="button button-primary" onClick={openNew} data-testid="button-create-first"><FolderPlus size={16} />{t('createFolder')}</button></div> :
+        <div className="record-list">{records.map((record) => {
+          const count = fieldKeys.filter((field) => record.values[field] != null).length;
+          return <button type="button" className="record-card" key={record.id} onClick={() => onOpen(record.id)} data-testid={`card-record-${record.id}`} aria-label={`${t('openFolder')}: ${formatDate(record.createdAt, settings.language)}`}>
+            <div className="record-date" data-testid={`text-record-date-${record.id}`}>{formatDate(record.createdAt, settings.language)}<small>{t('folder')}</small></div>
+            <div className="record-value">{record.values.weight ? <>{fmt(record.values.weight, settings.language, 2)}<small>{t('kg')}</small></> : '—'}</div>
+            <div className="record-value">{record.values.height ? <>{fmt(record.values.height, settings.language, 2)}<small>{t('cm')}</small></> : '—'}</div>
+            <div className="record-count">{count} {count === 1 ? t('measurement') : t('measurements')}<ChevronRight className="record-arrow" size={17} /></div>
+          </button>;
+        })}</div>}
+    </section>
+  );
+}
+
+function DetailPage({ record, settings, t, openEdit, onDelete, goHome }: { record: RecordItem; settings: Settings; t: (key: string) => string; openEdit: () => void; onDelete: () => void; goHome: () => void }) {
+  const estimate = estimateScores(record, settings.gender);
+  const recordLevel = estimate.pss === null ? null : levelKey(estimate.pss);
+  const required = settings.gender === 'female' ? ['height', 'neck', 'waist', 'hip'] : ['height', 'neck', 'waist'];
+  const missing = required.filter((field) => record.values[field as FieldKey] === null);
+  if (settings.gender === 'unspecified') missing.push('gender');
+  const pssMissing = [...missing];
+  if (record.values.weight === null) pssMissing.push('weight');
+  return <section className="content">
+    <div className="detail-top">
+      <div><button type="button" className="button button-plain button-small" onClick={goHome} data-testid="button-back-journal"><ArrowLeft size={15} />{t('back')}</button><div className="eyebrow" style={{ marginTop: 22 }}>{t('recorded')}</div><h1 className="page-heading" data-testid="text-detail-date">{formatDate(record.createdAt, settings.language)}</h1></div>
+      <div className="detail-actions"><button type="button" className="button button-soft" onClick={openEdit} data-testid="button-edit-record"><Activity size={15} />{t('edit')}</button><button type="button" className="button button-plain button-small" onClick={onDelete} data-testid="button-delete-record"><Trash2 size={15} />{t('delete')}</button></div>
+    </div>
+    <div className="detail-grid">
+      <section className="measure-card"><h2>{t('measurementList')}</h2><div className="measurement-list">{fieldKeys.map((field) => {
+        const value = record.values[field];
+        return <div className="measurement-item" key={field}><span>{t(field)}</span><strong data-testid={`value-${field}`}>{value == null ? '—' : `${fmt(value, settings.language, 2)} ${field === 'weight' ? t('kg') : t('cm')}`}</strong></div>;
+      })}</div></section>
+      <section className="metrics-card"><h2>{t('estimates')}</h2>
+        <Metric label={t('normalized')} value={estimate.normalized === null ? null : fmt(estimate.normalized, settings.language, 2)} t={t} testId="value-normalized-ffmi" />
+        <Metric label={t('fat')} value={estimate.fat === null ? null : `${fmt(estimate.fat, settings.language, 1)}%`} sub={t('navyEstimate')} t={t} testId="value-estimated-fat" />
+        <Metric label={t('pss')} value={estimate.pss === null ? null : fmt(estimate.pss, settings.language, 1)} sub={recordLevel ? t(recordLevel) : undefined} t={t} testId="value-record-pss" />
+        {estimate.pss !== null && <LevelProgress score={estimate.pss} language={settings.language} t={t} testId="progress-record-level" />}
+        {recordLevel === 'possibleSteroid' && <p className="score-safety-note" data-testid="text-high-score-note">{t('highScoreNote')}</p>}
+        {estimate.pss === null && <p className="missing-note" data-testid="text-missing-inputs">{settings.gender === 'unspecified' ? t('bodyfatUnavailable') : `${t('needInputs')} ${missing.map((key) => t(key === 'gender' ? 'needGender' : key === 'height' ? 'needHeight' : key === 'neck' ? 'needNeck' : key === 'waist' ? 'needWaist' : key === 'hip' ? 'needHip' : key)).join(', ')}${missing.length && record.values.weight === null ? ` ${t('and')} ` : ''}${record.values.weight === null ? t('needWeight') : ''}${pssMissing.length ? '.' : ''}`}</p>}
+        <div className="estimate-note">{t('estimateNote')}</div>
+      </section>
+    </div>
+  </section>;
+}
+
+function Metric({ label, value, sub, t, testId }: { label: string; value: string | null; sub?: string; t: (key: string) => string; testId: string }) {
+  return <div className="metric-tile"><div className="metric-name">{label}{sub && <span className="metric-sub">{sub}</span>}</div><div className="metric-value" data-testid={testId}>{value ?? t('notAvailable')}</div></div>;
+}
+
+function SettingsPage({ t, settings, updateSettings, exportBackup, copyBackup, restoreText, onImport, importInput, restoreError, restoreSuccess }: { copyBackup: () => void; restoreText: (text: string) => boolean; t: (key: string) => string; settings: Settings; updateSettings: (patch: Partial<Settings>) => void; exportBackup: () => void; onImport: (file?: File) => void; importInput: React.RefObject<HTMLInputElement | null>; restoreError: string; restoreSuccess: string }) {
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteValue, setPasteValue] = useState('');
+  return <section className="content">
+    <div className="heading-row"><div><div className="eyebrow">{t('navSettings')}</div><h1 className="page-heading">{t('settingsTitle')}</h1><p className="lead">{t('settingsLead')}</p></div></div>
+    <section className="settings-card"><h2>{t('appearance')}</h2><p>{t('appearanceCopy')}</p>
+      <div className="settings-row"><label htmlFor="theme-select">{t('appearance')}</label><select id="theme-select" className="input" value={settings.theme} onChange={(event) => updateSettings({ theme: event.target.value as Theme })} data-testid="select-theme"><option value="light">{t('lightMode')}</option><option value="dark">{t('darkMode')}</option></select></div>
+    </section>
+    <section className="settings-card"><h2>{t('profile')}</h2><p>{t('profileCopy')}</p>
+      <div className="settings-row"><label htmlFor="gender-select">{t('gender')}</label><select id="gender-select" className="input" value={settings.gender} onChange={(event) => updateSettings({ gender: event.target.value as Gender })} data-testid="select-gender"><option value="unspecified">{t('unspecified')}</option><option value="male">{t('male')}</option><option value="female">{t('female')}</option></select></div>
+    </section>
+    <section className="settings-card"><h2>{t('language')}</h2><p>{t('languageCopy')}</p>
+      <div className="settings-row"><label htmlFor="language-select"><Languages size={15} style={{ verticalAlign: 'middle', marginRight: 7 }} />{t('language')}</label><select id="language-select" className="input" value={settings.language} onChange={(event) => updateSettings({ language: event.target.value as Language })} data-testid="select-language">{languages.map((language) => <option value={language.id} key={language.id}>{language.name}</option>)}</select></div>
+    </section>
+    <section className="settings-card"><h2>{t('backup')}</h2><p>{t('backupCopy')}</p><div className="backup-row">
+      <button type="button" className="button button-primary" onClick={exportBackup} data-testid="button-export-backup"><Download size={16} />{t('download')}</button>
+      <button type="button" className="button button-soft" onClick={copyBackup} data-testid="button-copy-backup"><Copy size={16} />{t('copyBackup')}</button>
+      <button type="button" className="button button-soft" onClick={() => importInput.current?.click()} data-testid="button-import-backup"><Upload size={16} />{t('restore')}</button>
+      <button type="button" className="button button-soft" onClick={() => setPasteOpen((open) => !open)} data-testid="button-paste-restore"><ClipboardPaste size={16} />{t('pasteRestore')}</button>
+      <input ref={importInput} type="file" hidden onChange={(event) => onImport(event.currentTarget.files?.[0])} data-testid="input-backup-file" />
+    </div>
+    {pasteOpen && <div className="paste-box"><label className="field-label" htmlFor="paste-backup">{t('pasteTitle')}</label><textarea id="paste-backup" className="input" value={pasteValue} onChange={(event) => setPasteValue(event.target.value)} placeholder={t('pastePlaceholder')} data-testid="input-paste-backup" /><div className="backup-row"><button type="button" className="button button-primary" disabled={!pasteValue.trim()} onClick={() => { if (restoreText(pasteValue)) { setPasteValue(''); setPasteOpen(false); } }} data-testid="button-apply-paste">{t('pasteApply')}</button><button type="button" className="button button-plain" onClick={() => setPasteOpen(false)}>{t('pasteClose')}</button></div></div>}
+    <p style={{ margin: '14px 0 0', fontSize: 11 }}>{t('backupTip')}</p>
+      {restoreError && <div className="notice notice-error" role="alert" data-testid="status-backup-error">{restoreError}</div>}
+      {restoreSuccess && <div className="notice notice-success" role="status" data-testid="status-backup-success">{restoreSuccess}</div>}
+    </section>
+  </section>;
+}
+
+function RecordEditor({ editor, t, onClose, onSave, error }: { editor: { mode: 'new' | 'edit'; record?: RecordItem }; t: (key: string) => string; onClose: () => void; onSave: (values: Record<FieldKey, string>) => void; error: string }) {
+  const initial = editor.record?.values ?? emptyMeasurements();
+  const [values, setValues] = useState<Record<FieldKey, string>>(() => Object.fromEntries(fieldKeys.map((field) => [field, initial[field] == null ? '' : String(initial[field])])) as Record<FieldKey, string>);
+  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); onSave(values); };
+  const title = editor.mode === 'new' ? t('newFolder') : t('editFolder');
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <form className="modal" onSubmit={submit} aria-labelledby="record-dialog-title">
+      <div className="modal-head"><div><h2 id="record-dialog-title" className="modal-title">{title}</h2><p className="modal-copy">{t(editor.mode === 'new' ? 'folderCopy' : 'editCopy')}</p></div><button type="button" className="icon-button" onClick={onClose} aria-label={t('cancel')} data-testid="button-close-editor"><X size={17} /></button></div>
+      <div className="field-grid">{fieldKeys.map((field) => <label className="field-wrap" key={field}><span className="field-label">{t(field)}<span className="field-hint">{field === 'weight' ? t('kg') : t('cm')}</span></span><input className="input" type="text" inputMode="decimal" autoComplete="off" placeholder="—" value={values[field]} onChange={(event) => setValues((current) => ({ ...current, [field]: event.target.value }))} aria-label={`${t(field)} (${field === 'weight' ? t('kg') : t('cm')})`} data-testid={`input-${field}`} /></label>)}</div>
+      {error && <div className="form-error" role="alert" data-testid="status-form-error">{error}</div>}
+      <div className="modal-actions"><button type="button" className="button button-soft" onClick={onClose} data-testid="button-cancel-editor">{t('cancel')}</button><button type="submit" className="button button-primary" data-testid="button-save-record"><Check size={16} />{t(editor.mode === 'new' ? 'saveFolder' : 'saveChanges')}</button></div>
+    </form>
+  </div>;
+}
+
+function ConfirmDialog({ t, onCancel, onConfirm }: { t: (key: string) => string; onCancel: () => void; onConfirm: () => void }) {
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onCancel(); }}><section className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style={{ maxWidth: 440 }}>
+    <div className="modal-head"><div><h2 className="modal-title" id="delete-title">{t('deleteTitle')}</h2><p className="modal-copy">{t('deleteCopy')}</p></div><button type="button" className="icon-button" onClick={onCancel} aria-label={t('cancel')} data-testid="button-close-delete"><X size={17} /></button></div>
+    <div className="modal-actions"><button type="button" className="button button-soft" onClick={onCancel} data-testid="button-cancel-delete">{t('keepFolder')}</button><button type="button" className="button button-danger" onClick={onConfirm} data-testid="button-confirm-delete"><Trash2 size={15} />{t('confirmDelete')}</button></div>
+  </section></div>;
+}
+
+function NotFound({ t, goHome }: { t: (key: string) => string; goHome: () => void }) {
+  return <section className="content"><div className="empty-state"><div className="empty-icon"><FolderPlus size={20} /></div><h3>{t('noRecordsTitle')}</h3><button type="button" onClick={goHome} className="button button-primary" data-testid="button-not-found-home"><ArrowLeft size={15} />{t('back')}</button></div></section>;
+}
+
+function App() {
+  return <WouterRouter hook={useHashLocation}><ErrorBoundary><AppRoot /></ErrorBoundary></WouterRouter>;
+}
+
+export default App;

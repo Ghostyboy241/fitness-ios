@@ -10,6 +10,7 @@ workflows:
         script: |
           set -e
           npm install
+          npm run build
           npx cap add ios
           npx capacitor-assets generate --ios
           npx cap sync ios
@@ -35,6 +36,7 @@ workflows:
         script: |
           set -e
           npm install
+          npm run build
           npx cap add android
           npx capacitor-assets generate --android
           npx cap sync android

@@ -1,9 +1,5 @@
 {
   "appId": "com.fitness.tracker",
-  "appName": "Fitness Tracker",
-  "webDir": "www",
-  "server": {
-    "url": "https://fitness-progress-tracker-3--jackqw12321.replit.app",
-    "cleartext": false
-  }
+  "appName": "Fitness Recorder",
+  "webDir": "www"
 }
