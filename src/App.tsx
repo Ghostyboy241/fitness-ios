@@ -150,6 +150,7 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctShort": "Password must be at least 6 characters.",
   "acctRate": "Too many attempts. Try again later.",
   "acctCaptcha": "Verification failed. Try again.",
+  "acctChangePw": "Change password",
   "acctVerifyNeeded": "You need to verify your email. Open the link we sent to {email}.",
   "acctVerified": "Email verified.",
   "acctPwSaved": "Password saved and confirmed."
@@ -207,6 +208,7 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctShort": "Şifre en az 6 karakter olmalı.",
   "acctRate": "Çok fazla deneme. Daha sonra tekrar dene.",
   "acctCaptcha": "Doğrulama başarısız. Tekrar dene.",
+  "acctChangePw": "Şifreyi değiştir",
   "acctVerifyNeeded": "E-postanı doğrulaman gerekiyor. {email} adresine gönderdiğimiz bağlantıyı aç.",
   "acctVerified": "E-posta doğrulandı.",
   "acctPwSaved": "Şifre kaydedildi ve onaylandı."
@@ -264,6 +266,7 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctShort": "Пароль должен быть не короче 6 символов.",
   "acctRate": "Слишком много попыток. Повторите позже.",
   "acctCaptcha": "Проверка не пройдена. Повторите.",
+  "acctChangePw": "Сменить пароль",
   "acctVerifyNeeded": "Нужно подтвердить e-mail. Откройте ссылку, отправленную на {email}.",
   "acctVerified": "E-mail подтверждён.",
   "acctPwSaved": "Пароль сохранён и подтверждён."
@@ -321,6 +324,7 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctShort": "La contraseña debe tener al menos 6 caracteres.",
   "acctRate": "Demasiados intentos. Inténtalo más tarde.",
   "acctCaptcha": "Verificación fallida. Inténtalo de nuevo.",
+  "acctChangePw": "Cambiar contraseña",
   "acctVerifyNeeded": "Debes verificar tu correo. Abre el enlace enviado a {email}.",
   "acctVerified": "Correo verificado.",
   "acctPwSaved": "Contraseña guardada y confirmada."
@@ -378,6 +382,7 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctShort": "Le mot de passe doit contenir au moins 6 caractères.",
   "acctRate": "Trop de tentatives. Réessayez plus tard.",
   "acctCaptcha": "Vérification échouée. Réessayez.",
+  "acctChangePw": "Changer le mot de passe",
   "acctVerifyNeeded": "Vous devez vérifier votre e-mail. Ouvrez le lien envoyé à {email}.",
   "acctVerified": "E-mail vérifié.",
   "acctPwSaved": "Mot de passe enregistré et confirmé."
@@ -575,7 +580,7 @@ function AppRoot() {
     <div className="app-shell">
       <aside className="side-rail">
         <div className="brand">
-          <img className="brand-mark" src="/app-icon.png" alt="" width={36} height={36} />
+          <img className="brand-mark" src={`${import.meta.env.BASE_URL}app-icon.png`} alt="" width={36} height={36} />
           <div><div className="brand-name">{t('brand')}</div><span className="brand-sub">{t('subbrand')}</span></div>
         </div>
         <div className="nav-label">{t('today')}</div>
@@ -830,6 +835,9 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
   const [account, setAccount] = useState<Account | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [pwSet, setPwSet] = useState(() => { try { return localStorage.getItem('fitness-recorder.pw-set.v1') === '1'; } catch { return false; } });
+  const [changingPw, setChangingPw] = useState(false);
+  const markPw = () => { setPwSet(true); setChangingPw(false); try { localStorage.setItem('fitness-recorder.pw-set.v1', '1'); } catch { /* ignore */ } };
   const photoInput = useRef<HTMLInputElement>(null);
   const errText = (error: unknown) => {
     const m = error instanceof Error ? error.message : '';
@@ -868,8 +876,8 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
   const makeCode = () => run(async () => { const result = await rpc<{ code: string }[]>('create_invite'); setCode(result[0].code); return t('lbCodeExpires'); });
   const copyCode = async () => { if (code && await copyText(`${t('lbShareText')} ${code}`)) setMsg({ kind: 'ok', text: t('lbCopied') }); };
   const linkEmail = () => run(async () => { await updateAccount({ email: email.trim() }); return t('acctVerifyNeeded').replace('{email}', email.trim()); });
-  const setPw = () => run(async () => { await updateAccount({ password }); setPassword(''); return t('acctPwSaved'); });
-  const signIn = () => run(async () => { await signInWithPassword(email.trim(), password); setPassword(''); setNick(''); setCode(null); });
+  const setPw = () => run(async () => { await updateAccount({ password }); setPassword(''); markPw(); return t('acctPwSaved'); });
+  const signIn = () => run(async () => { await signInWithPassword(email.trim(), password); markPw(); setPassword(''); setNick(''); setCode(null); });
   const pendingEmail = account?.pending ?? null;
   useEffect(() => {
     if (!pendingEmail) return;
@@ -934,9 +942,9 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
     <section className="settings-card"><h2>{t('acctTitle')}</h2>
       {pendingEmail && <div className="notice notice-error" role="alert" data-testid="text-verify-needed">{t('acctVerifyNeeded').replace('{email}', pendingEmail)}</div>}
       <p>{linked ? `${t('acctLinked')}: ${account?.email}` : account?.pending ? `${t('acctPendingNote')} ${account.pending}` : t('acctLead')}</p>
-      {linked ? <div className="lb-form">
+      {linked && pwSet && !changingPw ? <div className="lb-form"><input className="input" type="password" value="••••••••" disabled readOnly aria-label={t('acctPassword')} data-testid="input-password-set" /><button type="button" className="button button-soft" onClick={() => setChangingPw(true)} data-testid="button-change-password">{t('acctChangePw')}</button></div> : linked ? <div className="lb-form">
         <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('acctPassword')} autoComplete="new-password" data-testid="input-set-password" />
-        <button type="button" className="button button-primary" disabled={busy || password.length < 6} onClick={setPw} data-testid="button-set-password">{t('acctSetPw')}</button>
+        <button type="button" className="button button-primary" disabled={busy || password.length < 6} onClick={setPw} data-testid="button-set-password">{t(pwSet ? 'lbSave' : 'acctSetPw')}</button>
       </div> : <div className="lb-form">
         <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t('acctEmail')} autoComplete="email" data-testid="input-link-email" />
         <button type="button" className="button button-primary" disabled={busy || !email.includes('@')} onClick={linkEmail} data-testid="button-link-email">{t('acctLinkBtn')}</button>

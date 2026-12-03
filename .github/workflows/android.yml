@@ -35,6 +35,14 @@ jobs:
         with:
           name: FitnessRecorder-apk
           path: FitnessRecorder.apk
+      - name: Build web version into docs/app (GitHub Pages)
+        run: |
+          npx vite build --base ./ --outDir docs/app --emptyOutDir
+          touch docs/.nojekyll
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs
+          git diff --cached --quiet || (git commit -m "Update web build" && git pull --rebase -q && git push)
       - name: Publish as release "latest"
         env:
           GH_TOKEN: ${{ github.token }}
