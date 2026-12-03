@@ -7,6 +7,7 @@ const SESSION_KEY = 'fitness-recorder.cloud.v1';
 const SYNCED_KEY = 'fitness-recorder.cloud-synced.v1';
 // hCaptcha site key (public). Leave empty until CAPTCHA is switched on in Supabase (Auth > Attack Protection).
 const CAPTCHA_SITE_KEY = 'db706990-6670-4994-9b16-0dac594ae282';
+export const CONFIRM_URL = 'https://ghostyboy241.github.io/fitness-ios/confirmed.html';
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 declare global { interface Window { hcaptcha?: { render: (el: HTMLElement, o: object) => string; execute: (id: string, o: object) => Promise<{ response: string }> } } }
@@ -122,7 +123,7 @@ export async function getAccount(): Promise<Account> {
 }
 /** Links an email (anonymous account becomes permanent after the mail is confirmed) and/or sets a password. */
 export async function updateAccount(body: { email?: string; password?: string }): Promise<void> {
-  await call('/auth/v1/user', { method: 'PUT', body: JSON.stringify(body) }, { 'Content-Type': 'application/json' });
+  await call(`/auth/v1/user?redirect_to=${encodeURIComponent(CONFIRM_URL)}`, { method: 'PUT', body: JSON.stringify(body) }, { 'Content-Type': 'application/json' });
 }
 export async function signInWithPassword(email: string, password: string): Promise<void> {
   const extra = await captchaBody();

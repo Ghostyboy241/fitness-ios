@@ -149,7 +149,10 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctEmailUsed": "This email is already in use. Sign in instead.",
   "acctShort": "Password must be at least 6 characters.",
   "acctRate": "Too many attempts. Try again later.",
-  "acctCaptcha": "Verification failed. Try again."
+  "acctCaptcha": "Verification failed. Try again.",
+  "acctVerifyNeeded": "You need to verify your email. Open the link we sent to {email}.",
+  "acctVerified": "Email verified.",
+  "acctPwSaved": "Password saved and confirmed."
  },
  "tr": {
   "navLeaderboards": "Sıralama",
@@ -203,7 +206,10 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctEmailUsed": "Bu e-posta zaten kullanımda. Giriş yapmayı dene.",
   "acctShort": "Şifre en az 6 karakter olmalı.",
   "acctRate": "Çok fazla deneme. Daha sonra tekrar dene.",
-  "acctCaptcha": "Doğrulama başarısız. Tekrar dene."
+  "acctCaptcha": "Doğrulama başarısız. Tekrar dene.",
+  "acctVerifyNeeded": "E-postanı doğrulaman gerekiyor. {email} adresine gönderdiğimiz bağlantıyı aç.",
+  "acctVerified": "E-posta doğrulandı.",
+  "acctPwSaved": "Şifre kaydedildi ve onaylandı."
  },
  "ru": {
   "navLeaderboards": "Рейтинг",
@@ -257,7 +263,10 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctEmailUsed": "Этот e-mail уже используется. Войдите.",
   "acctShort": "Пароль должен быть не короче 6 символов.",
   "acctRate": "Слишком много попыток. Повторите позже.",
-  "acctCaptcha": "Проверка не пройдена. Повторите."
+  "acctCaptcha": "Проверка не пройдена. Повторите.",
+  "acctVerifyNeeded": "Нужно подтвердить e-mail. Откройте ссылку, отправленную на {email}.",
+  "acctVerified": "E-mail подтверждён.",
+  "acctPwSaved": "Пароль сохранён и подтверждён."
  },
  "es": {
   "navLeaderboards": "Clasificación",
@@ -311,7 +320,10 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctEmailUsed": "Este correo ya está en uso. Inicia sesión.",
   "acctShort": "La contraseña debe tener al menos 6 caracteres.",
   "acctRate": "Demasiados intentos. Inténtalo más tarde.",
-  "acctCaptcha": "Verificación fallida. Inténtalo de nuevo."
+  "acctCaptcha": "Verificación fallida. Inténtalo de nuevo.",
+  "acctVerifyNeeded": "Debes verificar tu correo. Abre el enlace enviado a {email}.",
+  "acctVerified": "Correo verificado.",
+  "acctPwSaved": "Contraseña guardada y confirmada."
  },
  "fr": {
   "navLeaderboards": "Classement",
@@ -365,7 +377,10 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctEmailUsed": "Cet e-mail est déjà utilisé. Connectez-vous.",
   "acctShort": "Le mot de passe doit contenir au moins 6 caractères.",
   "acctRate": "Trop de tentatives. Réessayez plus tard.",
-  "acctCaptcha": "Vérification échouée. Réessayez."
+  "acctCaptcha": "Vérification échouée. Réessayez.",
+  "acctVerifyNeeded": "Vous devez vérifier votre e-mail. Ouvrez le lien envoyé à {email}.",
+  "acctVerified": "E-mail vérifié.",
+  "acctPwSaved": "Mot de passe enregistré et confirmé."
  }
 };
 const fatLowWords: Record<Language, string> = {
@@ -852,9 +867,23 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
   const pickPhoto = (file?: File) => { if (file) run(async () => { await uploadAvatar(file); }); if (photoInput.current) photoInput.current.value = ''; };
   const makeCode = () => run(async () => { const result = await rpc<{ code: string }[]>('create_invite'); setCode(result[0].code); return t('lbCodeExpires'); });
   const copyCode = async () => { if (code && await copyText(`${t('lbShareText')} ${code}`)) setMsg({ kind: 'ok', text: t('lbCopied') }); };
-  const linkEmail = () => run(async () => { await updateAccount({ email: email.trim() }); return t('acctCheckMail'); });
-  const setPw = () => run(async () => { await updateAccount({ password }); setPassword(''); });
+  const linkEmail = () => run(async () => { await updateAccount({ email: email.trim() }); return t('acctVerifyNeeded').replace('{email}', email.trim()); });
+  const setPw = () => run(async () => { await updateAccount({ password }); setPassword(''); return t('acctPwSaved'); });
   const signIn = () => run(async () => { await signInWithPassword(email.trim(), password); setPassword(''); setNick(''); setCode(null); });
+  const pendingEmail = account?.pending ?? null;
+  useEffect(() => {
+    if (!pendingEmail) return;
+    const check = async () => {
+      try {
+        const next = await getAccount();
+        setAccount(next);
+        if (!next.pending && next.email && !next.anonymous) setMsg({ kind: 'ok', text: t('acctVerified') });
+      } catch { /* offline: try again later */ }
+    };
+    const timer = window.setInterval(check, 4000);
+    document.addEventListener('visibilitychange', check);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [pendingEmail]);
   const linked = !!account && !account.anonymous && !!account.email;
   const redeem = () => run(async () => {
     const friend = await rpc<string | null>('redeem_invite', { p_code: codeInput });
@@ -903,6 +932,7 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
       </div>
     </section>
     <section className="settings-card"><h2>{t('acctTitle')}</h2>
+      {pendingEmail && <div className="notice notice-error" role="alert" data-testid="text-verify-needed">{t('acctVerifyNeeded').replace('{email}', pendingEmail)}</div>}
       <p>{linked ? `${t('acctLinked')}: ${account?.email}` : account?.pending ? `${t('acctPendingNote')} ${account.pending}` : t('acctLead')}</p>
       {linked ? <div className="lb-form">
         <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('acctPassword')} autoComplete="new-password" data-testid="input-set-password" />
