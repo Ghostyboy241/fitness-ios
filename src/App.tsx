@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Router as WouterRouter, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { copyText, isShareCancel, saveBackupFile } from '@/lib/native';
-import { avatarUrl, getMyProfile, hasSession, rpc, syncStats, uploadAvatar } from '@/lib/cloud';
+import { avatarUrl, getAccount, getMyProfile, hasSession, rpc, signInWithPassword, syncStats, updateAccount, uploadAvatar, type Account } from '@/lib/cloud';
 import { Activity, ArrowLeft, Check, ChevronRight, Download, FolderPlus, Languages, Moon, Ruler, Settings as SettingsIcon, ShieldCheck, Sun, Trash2, TrendingUp, Trophy, UserPlus, Camera, Upload, X, Copy, ClipboardPaste } from 'lucide-react';
 import { ErrorBoundary } from '@/components/error-boundary';
 
@@ -133,7 +133,23 @@ const lbWords: Record<Language, Record<string, string>> = {
   "agoM": "{n}m ago",
   "agoH": "{n}h ago",
   "agoD": "{n}d ago",
-  "lbNoStats": "—"
+  "lbNoStats": "—",
+  "acctTitle": "Account backup",
+  "acctLead": "Link your email so your nickname, friends and photo survive reinstalling the app.",
+  "acctEmail": "Email",
+  "acctPassword": "Password (min. 6)",
+  "acctLinkBtn": "Link email",
+  "acctCheckMail": "Check your email and confirm the link, then come back here and set a password.",
+  "acctLinked": "Linked email",
+  "acctPendingNote": "Waiting for confirmation:",
+  "acctSetPw": "Set password",
+  "acctSignInTitle": "Already have an account? Sign in",
+  "acctSignIn": "Sign in",
+  "acctBadCreds": "Wrong email or password.",
+  "acctEmailUsed": "This email is already in use. Sign in instead.",
+  "acctShort": "Password must be at least 6 characters.",
+  "acctRate": "Too many attempts. Try again later.",
+  "acctCaptcha": "Verification failed. Try again."
  },
  "tr": {
   "navLeaderboards": "Sıralama",
@@ -171,7 +187,23 @@ const lbWords: Record<Language, Record<string, string>> = {
   "agoM": "{n}dk önce",
   "agoH": "{n}sa önce",
   "agoD": "{n}g önce",
-  "lbNoStats": "—"
+  "lbNoStats": "—",
+  "acctTitle": "Hesap yedeği",
+  "acctLead": "E-postanı bağla; uygulamayı silip kursan bile nickname, arkadaşlar ve fotoğrafın kaybolmasın.",
+  "acctEmail": "E-posta",
+  "acctPassword": "Şifre (en az 6)",
+  "acctLinkBtn": "E-postayı bağla",
+  "acctCheckMail": "E-postanı kontrol edip bağlantıyı onayla, sonra buraya dönüp şifre belirle.",
+  "acctLinked": "Bağlı e-posta",
+  "acctPendingNote": "Onay bekleniyor:",
+  "acctSetPw": "Şifre belirle",
+  "acctSignInTitle": "Zaten hesabın var mı? Giriş yap",
+  "acctSignIn": "Giriş yap",
+  "acctBadCreds": "E-posta veya şifre hatalı.",
+  "acctEmailUsed": "Bu e-posta zaten kullanımda. Giriş yapmayı dene.",
+  "acctShort": "Şifre en az 6 karakter olmalı.",
+  "acctRate": "Çok fazla deneme. Daha sonra tekrar dene.",
+  "acctCaptcha": "Doğrulama başarısız. Tekrar dene."
  },
  "ru": {
   "navLeaderboards": "Рейтинг",
@@ -209,7 +241,23 @@ const lbWords: Record<Language, Record<string, string>> = {
   "agoM": "{n} мин назад",
   "agoH": "{n} ч назад",
   "agoD": "{n} д назад",
-  "lbNoStats": "—"
+  "lbNoStats": "—",
+  "acctTitle": "Резервный аккаунт",
+  "acctLead": "Привяжите e-mail, чтобы никнейм, друзья и фото сохранились после переустановки.",
+  "acctEmail": "E-mail",
+  "acctPassword": "Пароль (мин. 6)",
+  "acctLinkBtn": "Привязать e-mail",
+  "acctCheckMail": "Подтвердите ссылку в письме, затем вернитесь сюда и задайте пароль.",
+  "acctLinked": "Привязанный e-mail",
+  "acctPendingNote": "Ожидает подтверждения:",
+  "acctSetPw": "Задать пароль",
+  "acctSignInTitle": "Уже есть аккаунт? Войти",
+  "acctSignIn": "Войти",
+  "acctBadCreds": "Неверный e-mail или пароль.",
+  "acctEmailUsed": "Этот e-mail уже используется. Войдите.",
+  "acctShort": "Пароль должен быть не короче 6 символов.",
+  "acctRate": "Слишком много попыток. Повторите позже.",
+  "acctCaptcha": "Проверка не пройдена. Повторите."
  },
  "es": {
   "navLeaderboards": "Clasificación",
@@ -247,7 +295,23 @@ const lbWords: Record<Language, Record<string, string>> = {
   "agoM": "hace {n} min",
   "agoH": "hace {n} h",
   "agoD": "hace {n} d",
-  "lbNoStats": "—"
+  "lbNoStats": "—",
+  "acctTitle": "Copia de cuenta",
+  "acctLead": "Vincula tu correo para conservar apodo, amigos y foto al reinstalar la app.",
+  "acctEmail": "Correo",
+  "acctPassword": "Contraseña (mín. 6)",
+  "acctLinkBtn": "Vincular correo",
+  "acctCheckMail": "Confirma el enlace en tu correo y vuelve aquí para crear una contraseña.",
+  "acctLinked": "Correo vinculado",
+  "acctPendingNote": "Pendiente de confirmar:",
+  "acctSetPw": "Crear contraseña",
+  "acctSignInTitle": "¿Ya tienes cuenta? Inicia sesión",
+  "acctSignIn": "Iniciar sesión",
+  "acctBadCreds": "Correo o contraseña incorrectos.",
+  "acctEmailUsed": "Este correo ya está en uso. Inicia sesión.",
+  "acctShort": "La contraseña debe tener al menos 6 caracteres.",
+  "acctRate": "Demasiados intentos. Inténtalo más tarde.",
+  "acctCaptcha": "Verificación fallida. Inténtalo de nuevo."
  },
  "fr": {
   "navLeaderboards": "Classement",
@@ -285,7 +349,23 @@ const lbWords: Record<Language, Record<string, string>> = {
   "agoM": "il y a {n} min",
   "agoH": "il y a {n} h",
   "agoD": "il y a {n} j",
-  "lbNoStats": "—"
+  "lbNoStats": "—",
+  "acctTitle": "Sauvegarde du compte",
+  "acctLead": "Liez votre e-mail pour conserver pseudo, amis et photo après une réinstallation.",
+  "acctEmail": "E-mail",
+  "acctPassword": "Mot de passe (min. 6)",
+  "acctLinkBtn": "Lier l’e-mail",
+  "acctCheckMail": "Confirmez le lien reçu par e-mail, puis revenez ici définir un mot de passe.",
+  "acctLinked": "E-mail lié",
+  "acctPendingNote": "En attente de confirmation :",
+  "acctSetPw": "Définir le mot de passe",
+  "acctSignInTitle": "Déjà un compte ? Se connecter",
+  "acctSignIn": "Se connecter",
+  "acctBadCreds": "E-mail ou mot de passe incorrect.",
+  "acctEmailUsed": "Cet e-mail est déjà utilisé. Connectez-vous.",
+  "acctShort": "Le mot de passe doit contenir au moins 6 caractères.",
+  "acctRate": "Trop de tentatives. Réessayez plus tard.",
+  "acctCaptcha": "Vérification échouée. Réessayez."
  }
 };
 const fatLowWords: Record<Language, string> = {
@@ -732,11 +812,20 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
   const [codeInput, setCodeInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [version, setVersion] = useState(0);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const photoInput = useRef<HTMLInputElement>(null);
   const errText = (error: unknown) => {
     const m = error instanceof Error ? error.message : '';
     const map: Record<string, string> = { network: 'lbNetwork', nickname_taken: 'lbNickTaken', invalid_or_expired: 'lbCodeInvalid', own_code: 'lbOwnCode', too_big: 'lbTooBig', bad_image: 'lbBadImage' };
-    return t(map[m] ?? 'lbError');
+    if (map[m]) return t(map[m]);
+    if (/invalid login/i.test(m)) return t('acctBadCreds');
+    if (/already (been )?registered|email_exists/i.test(m)) return t('acctEmailUsed');
+    if (/at least|weak/i.test(m)) return t('acctShort');
+    if (/rate limit|too many/i.test(m)) return t('acctRate');
+    if (/captcha/i.test(m)) return t('acctCaptcha');
+    return t('lbError');
   };
 
   useEffect(() => {
@@ -745,9 +834,9 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
       try {
         await rpc('ensure_profile');
         if (stats) await syncStats(stats.pss, stats.normalized, stats.fat);
-        const [profile, list] = await Promise.all([getMyProfile(), rpc<LbRow[]>('get_leaderboard', { p_scope: scope })]);
+        const [profile, list, acct] = await Promise.all([getMyProfile(), rpc<LbRow[]>('get_leaderboard', { p_scope: scope }), getAccount()]);
         if (!alive) return;
-        setMe(profile); setNick((current) => current || profile?.nickname || ''); setRows(list ?? []);
+        setMe(profile); setAccount(acct); setNick((current) => current || profile?.nickname || ''); setRows(list ?? []);
       } catch (error) { if (alive) { setRows((current) => current ?? []); setMsg({ kind: 'err', text: errText(error) }); } }
     })();
     return () => { alive = false; };
@@ -763,6 +852,10 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
   const pickPhoto = (file?: File) => { if (file) run(async () => { await uploadAvatar(file); }); if (photoInput.current) photoInput.current.value = ''; };
   const makeCode = () => run(async () => { const result = await rpc<{ code: string }[]>('create_invite'); setCode(result[0].code); return t('lbCodeExpires'); });
   const copyCode = async () => { if (code && await copyText(`${t('lbShareText')} ${code}`)) setMsg({ kind: 'ok', text: t('lbCopied') }); };
+  const linkEmail = () => run(async () => { await updateAccount({ email: email.trim() }); return t('acctCheckMail'); });
+  const setPw = () => run(async () => { await updateAccount({ password }); setPassword(''); });
+  const signIn = () => run(async () => { await signInWithPassword(email.trim(), password); setPassword(''); setNick(''); setCode(null); });
+  const linked = !!account && !account.anonymous && !!account.email;
   const redeem = () => run(async () => {
     const friend = await rpc<string | null>('redeem_invite', { p_code: codeInput });
     setCodeInput('');
@@ -808,6 +901,23 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
         <button type="button" className="button button-soft" disabled={busy} onClick={() => photoInput.current?.click()} data-testid="button-pick-photo"><Camera size={16} />{t('lbPhoto')}</button>
         <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => pickPhoto(event.currentTarget.files?.[0])} data-testid="input-photo" />
       </div>
+    </section>
+    <section className="settings-card"><h2>{t('acctTitle')}</h2>
+      <p>{linked ? `${t('acctLinked')}: ${account?.email}` : account?.pending ? `${t('acctPendingNote')} ${account.pending}` : t('acctLead')}</p>
+      {linked ? <div className="lb-form">
+        <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('acctPassword')} autoComplete="new-password" data-testid="input-set-password" />
+        <button type="button" className="button button-primary" disabled={busy || password.length < 6} onClick={setPw} data-testid="button-set-password">{t('acctSetPw')}</button>
+      </div> : <div className="lb-form">
+        <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t('acctEmail')} autoComplete="email" data-testid="input-link-email" />
+        <button type="button" className="button button-primary" disabled={busy || !email.includes('@')} onClick={linkEmail} data-testid="button-link-email">{t('acctLinkBtn')}</button>
+      </div>}
+      <details style={{ marginTop: 16 }}><summary style={{ cursor: 'pointer', fontSize: 13 }}>{t('acctSignInTitle')}</summary>
+        <div className="lb-form" style={{ marginTop: 12, flexWrap: 'wrap' }}>
+          <input className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={t('acctEmail')} autoComplete="email" />
+          <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder={t('acctPassword')} autoComplete="current-password" />
+          <button type="button" className="button button-soft" disabled={busy || !email.includes('@') || password.length < 6} onClick={signIn} data-testid="button-sign-in">{t('acctSignIn')}</button>
+        </div>
+      </details>
     </section>
   </section>;
 }

@@ -5,7 +5,21 @@ const BASE = 'https://daibijmdwposphmqqgtw.supabase.co';
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRhaWJpam1kd3Bvc3BobXFxZ3R3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNjA2NjIsImV4cCI6MjExMTgzNjY2Mn0.DYfTsx4UYv_m7RRa_PgpaucRCCJH4t6f8hJtjaelbxg';
 const SESSION_KEY = 'fitness-recorder.cloud.v1';
 const SYNCED_KEY = 'fitness-recorder.cloud-synced.v1';
+// hCaptcha site key (public). Leave empty until CAPTCHA is switched on in Supabase (Auth > Attack Protection).
+const CAPTCHA_SITE_KEY = '';
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+
+declare global { interface Window { hcaptcha?: { render: (el: HTMLElement, o: object) => string; execute: (id: string, o: object) => Promise<{ response: string }> } } }
+let captchaWidget: string | undefined;
+async function captchaBody(): Promise<object> {
+  if (!CAPTCHA_SITE_KEY) return {};
+  try {
+    if (!window.hcaptcha) await new Promise<void>((res, rej) => { const el = document.createElement('script'); el.src = 'https://js.hcaptcha.com/1/api.js?render=explicit'; el.async = true; el.onload = () => res(); el.onerror = () => rej(new Error('network')); document.head.appendChild(el); });
+    if (captchaWidget === undefined) { const box = document.createElement('div'); document.body.appendChild(box); captchaWidget = window.hcaptcha!.render(box, { sitekey: CAPTCHA_SITE_KEY, size: 'invisible' }); }
+    const { response } = await window.hcaptcha!.execute(captchaWidget, { async: true });
+    return { gotrue_meta_security: { captcha_token: response } };
+  } catch (e) { throw (e as Error).message === 'network' ? e : new Error('captcha'); }
+}
 
 type Session = { access_token: string; refresh_token: string; expires_at: number; uid: string };
 
@@ -33,7 +47,7 @@ export async function session(): Promise<Session> {
         try { const n = await authCall('token?grant_type=refresh_token', { refresh_token: s.refresh_token }); store(n); return n; }
         catch (e) { if ((e as Error).message === 'network') throw e; }
       }
-      const n = await authCall('signup', {});
+      const n = await authCall('signup', await captchaBody());
       store(n);
       return n;
     } finally { pending = null; }
@@ -48,7 +62,7 @@ async function call(path: string, init: RequestInit, extraHeaders: Record<string
   catch { throw new Error('network'); }
   if (!r.ok) {
     let m = '';
-    try { m = (await r.json()).message || ''; } catch { /* ignore */ }
+    try { const j = await r.json(); m = j.message || j.msg || j.error_description || ''; } catch { /* ignore */ }
     throw new Error(m || 'request_failed');
   }
   return r;
@@ -86,9 +100,9 @@ export async function uploadAvatar(file: File): Promise<void> {
   if (file.size > MAX_AVATAR_BYTES) throw new Error('too_big');
   const blob = await toSquareJpeg(file);
   const s = await session();
-  const path = `${s.uid}/${Date.now()}.jpg`;
+  const path = `${s.uid}/avatar.jpg`;
   await call(`/storage/v1/object/avatars/${path}`, { method: 'POST', body: blob }, { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' });
-  await rpc('set_avatar', { p_path: path });
+  await rpc('set_avatar', { p_path: `${path}?v=${Date.now()}` });
 }
 
 const r2 = (v: number | null) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 100) / 100);
@@ -99,4 +113,24 @@ export async function syncStats(pss: number | null, ffmi: number | null, fat: nu
   try { if (localStorage.getItem(SYNCED_KEY) === key) return; } catch { /* ignore */ }
   await rpc('sync_stats', args);
   try { localStorage.setItem(SYNCED_KEY, key); } catch { /* ignore */ }
+}
+
+export type Account = { email: string | null; pending: string | null; anonymous: boolean };
+export async function getAccount(): Promise<Account> {
+  const u = await (await call('/auth/v1/user', { method: 'GET' })).json();
+  return { email: u.email || null, pending: u.new_email || null, anonymous: !!u.is_anonymous };
+}
+/** Links an email (anonymous account becomes permanent after the mail is confirmed) and/or sets a password. */
+export async function updateAccount(body: { email?: string; password?: string }): Promise<void> {
+  await call('/auth/v1/user', { method: 'PUT', body: JSON.stringify(body) }, { 'Content-Type': 'application/json' });
+}
+export async function signInWithPassword(email: string, password: string): Promise<void> {
+  const extra = await captchaBody();
+  let r: Response;
+  try { r = await fetch(`${BASE}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, ...extra }) }); }
+  catch { throw new Error('network'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.msg || d.message || 'auth');
+  store({ access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at ?? Math.floor(Date.now() / 1000) + (d.expires_in ?? 3600), uid: d.user.id });
+  try { localStorage.removeItem(SYNCED_KEY); } catch { /* ignore */ }
 }
