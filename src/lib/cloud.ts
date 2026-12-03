@@ -6,7 +6,7 @@ const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZi
 const SESSION_KEY = 'fitness-recorder.cloud.v1';
 const SYNCED_KEY = 'fitness-recorder.cloud-synced.v1';
 // hCaptcha site key (public). Leave empty until CAPTCHA is switched on in Supabase (Auth > Attack Protection).
-const CAPTCHA_SITE_KEY = '';
+const CAPTCHA_SITE_KEY = 'db706990-6670-4994-9b16-0dac594ae282';
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 declare global { interface Window { hcaptcha?: { render: (el: HTMLElement, o: object) => string; execute: (id: string, o: object) => Promise<{ response: string }> } } }
