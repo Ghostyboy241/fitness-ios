@@ -25,12 +25,22 @@ jobs:
       - run: npx cap add android
       - run: npx capacitor-assets generate --android
       - run: npx cap sync android
-      - name: Build debug APK
+      - name: Build APK (signed release if keystore secrets exist, else debug)
         working-directory: android
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk FitnessRecorder.apk
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > app/release.keystore
+            printf "\nandroid {\n  signingConfigs { release { storeFile file('release.keystore'); storePassword '%s'; keyAlias 'fitness'; keyPassword '%s' } }\n  buildTypes { release { signingConfig signingConfigs.release } }\n}\n" "$KS_PASS" "$KS_PASS" >> app/build.gradle
+            ./gradlew assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk ../FitnessRecorder.apk
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk ../FitnessRecorder.apk
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: FitnessRecorder-apk
@@ -48,4 +58,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest FitnessRecorder.apk --title "Latest APK" --notes "Debug APK built from commit ${GITHUB_SHA::7}" --prerelease
+          gh release create latest FitnessRecorder.apk --title "Latest APK" --notes "APK built from commit ${GITHUB_SHA::7}" --prerelease
