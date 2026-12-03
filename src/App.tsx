@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Router as WouterRouter, useLocation } from 'wouter';
 import { useHashLocation } from 'wouter/use-hash-location';
 import { copyText, isShareCancel, saveBackupFile } from '@/lib/native';
-import { Activity, ArrowLeft, Check, ChevronRight, Download, FolderPlus, Languages, Moon, Ruler, Settings as SettingsIcon, ShieldCheck, Sun, Trash2, TrendingUp, Upload, X, Copy, ClipboardPaste } from 'lucide-react';
+import { avatarUrl, getMyProfile, hasSession, rpc, syncStats, uploadAvatar } from '@/lib/cloud';
+import { Activity, ArrowLeft, Check, ChevronRight, Download, FolderPlus, Languages, Moon, Ruler, Settings as SettingsIcon, ShieldCheck, Sun, Trash2, TrendingUp, Trophy, UserPlus, Camera, Upload, X, Copy, ClipboardPaste } from 'lucide-react';
 import { ErrorBoundary } from '@/components/error-boundary';
 
 type Language = 'en' | 'ru' | 'tr' | 'es' | 'fr';
@@ -95,6 +96,198 @@ const trendWords: Record<Language, Record<string, string>> = {
   es: { trendTitle: 'Progreso en el tiempo', trendMetric: 'Medida', trendNeedTwo: 'Añade al menos dos registros con esta medida para ver la tendencia.', trendLatest: 'Último', trendVsPrevious: 'respecto al registro anterior' },
   fr: { trendTitle: 'Progression dans le temps', trendMetric: 'Mesure', trendNeedTwo: 'Ajoutez au moins deux enregistrements avec cette mesure pour voir la tendance.', trendLatest: 'Dernier', trendVsPrevious: 'par rapport au précédent' },
 };
+const lbWords: Record<Language, Record<string, string>> = {
+ "en": {
+  "navLeaderboards": "Leaderboards",
+  "breadcrumbLb": "LEADERBOARDS",
+  "lbTitle": "Leaderboards",
+  "lbLead": "Ranked by PSS. Only your PSS, FFMI and body fat % are shared — never your measurements.",
+  "lbFriends": "Friends",
+  "lbFof": "Friends & their friends",
+  "lbEmpty": "No one here yet. Set a nickname and add a friend.",
+  "lbNeedNick": "Set a nickname below to appear on the leaderboards.",
+  "lbNickLabel": "Nickname",
+  "lbSave": "Save",
+  "lbPhoto": "Profile photo",
+  "lbPhotoHint": "Max 5 MB. JPG, PNG or WebP.",
+  "lbAddFriend": "Add friend",
+  "lbCodeIs": "Your friend code",
+  "lbCodeExpires": "Valid for 24 hours.",
+  "lbCopy": "Copy",
+  "lbCopied": "Copied. Send it to your friend.",
+  "lbShareText": "Add me on Fitness Recorder with this code:",
+  "lbEnterCode": "Enter a friend code",
+  "lbAdd": "Add",
+  "lbFriendAdded": "You are now friends with",
+  "lbNickTaken": "That nickname is taken.",
+  "lbCodeInvalid": "Invalid or expired code.",
+  "lbOwnCode": "This is your own code.",
+  "lbNetwork": "No connection. Try again online.",
+  "lbError": "Something went wrong.",
+  "lbTooBig": "Photo is larger than 5 MB.",
+  "lbBadImage": "Could not read this image.",
+  "lbSaved": "Saved.",
+  "lbFat": "Fat %",
+  "lbYou": "you",
+  "agoNow": "just now",
+  "agoM": "{n}m ago",
+  "agoH": "{n}h ago",
+  "agoD": "{n}d ago",
+  "lbNoStats": "—"
+ },
+ "tr": {
+  "navLeaderboards": "Sıralama",
+  "breadcrumbLb": "SIRALAMA",
+  "lbTitle": "Leaderboards",
+  "lbLead": "PSS’e göre sıralanır. Yalnızca PSS, FFMI ve yağ oranın paylaşılır; ölçülerin asla.",
+  "lbFriends": "Arkadaşlar",
+  "lbFof": "Arkadaşlarım ve arkadaşları",
+  "lbEmpty": "Henüz kimse yok. Bir nickname belirle ve arkadaş ekle.",
+  "lbNeedNick": "Leaderboards’da görünmek için aşağıdan nickname belirle.",
+  "lbNickLabel": "Nickname",
+  "lbSave": "Kaydet",
+  "lbPhoto": "Profil fotoğrafı",
+  "lbPhotoHint": "En fazla 5 MB. JPG, PNG veya WebP.",
+  "lbAddFriend": "Arkadaş ekle",
+  "lbCodeIs": "Arkadaş kodun",
+  "lbCodeExpires": "24 saat geçerli.",
+  "lbCopy": "Kopyala",
+  "lbCopied": "Kopyalandı. Arkadaşına gönder.",
+  "lbShareText": "Fitness Recorder’da beni bu kodla ekle:",
+  "lbEnterCode": "Arkadaş kodunu gir",
+  "lbAdd": "Ekle",
+  "lbFriendAdded": "Artık arkadaşsınız:",
+  "lbNickTaken": "Bu nickname alınmış.",
+  "lbCodeInvalid": "Kod geçersiz veya süresi dolmuş.",
+  "lbOwnCode": "Bu senin kendi kodun.",
+  "lbNetwork": "Bağlantı yok. İnternetle tekrar dene.",
+  "lbError": "Bir şeyler ters gitti.",
+  "lbTooBig": "Fotoğraf 5 MB’tan büyük.",
+  "lbBadImage": "Bu görsel okunamadı.",
+  "lbSaved": "Kaydedildi.",
+  "lbFat": "Yağ %",
+  "lbYou": "sen",
+  "agoNow": "şimdi",
+  "agoM": "{n}dk önce",
+  "agoH": "{n}sa önce",
+  "agoD": "{n}g önce",
+  "lbNoStats": "—"
+ },
+ "ru": {
+  "navLeaderboards": "Рейтинг",
+  "breadcrumbLb": "РЕЙТИНГ",
+  "lbTitle": "Рейтинг",
+  "lbLead": "Сортировка по PSS. Передаются только PSS, FFMI и % жира, но не ваши измерения.",
+  "lbFriends": "Друзья",
+  "lbFof": "Друзья и их друзья",
+  "lbEmpty": "Пока никого нет. Задайте никнейм и добавьте друга.",
+  "lbNeedNick": "Задайте никнейм ниже, чтобы появиться в рейтинге.",
+  "lbNickLabel": "Никнейм",
+  "lbSave": "Сохранить",
+  "lbPhoto": "Фото профиля",
+  "lbPhotoHint": "До 5 МБ. JPG, PNG или WebP.",
+  "lbAddFriend": "Добавить друга",
+  "lbCodeIs": "Ваш код друга",
+  "lbCodeExpires": "Действует 24 часа.",
+  "lbCopy": "Копировать",
+  "lbCopied": "Скопировано. Отправьте другу.",
+  "lbShareText": "Добавьте меня в Fitness Recorder по этому коду:",
+  "lbEnterCode": "Введите код друга",
+  "lbAdd": "Добавить",
+  "lbFriendAdded": "Теперь вы друзья:",
+  "lbNickTaken": "Этот никнейм занят.",
+  "lbCodeInvalid": "Код недействителен или истёк.",
+  "lbOwnCode": "Это ваш собственный код.",
+  "lbNetwork": "Нет соединения. Повторите онлайн.",
+  "lbError": "Что-то пошло не так.",
+  "lbTooBig": "Фото больше 5 МБ.",
+  "lbBadImage": "Не удалось прочитать изображение.",
+  "lbSaved": "Сохранено.",
+  "lbFat": "Жир %",
+  "lbYou": "вы",
+  "agoNow": "только что",
+  "agoM": "{n} мин назад",
+  "agoH": "{n} ч назад",
+  "agoD": "{n} д назад",
+  "lbNoStats": "—"
+ },
+ "es": {
+  "navLeaderboards": "Clasificación",
+  "breadcrumbLb": "CLASIFICACIÓN",
+  "lbTitle": "Clasificación",
+  "lbLead": "Ordenada por PSS. Solo se comparten tu PSS, FFMI y % de grasa, nunca tus medidas.",
+  "lbFriends": "Amigos",
+  "lbFof": "Amigos y sus amigos",
+  "lbEmpty": "Aún no hay nadie. Elige un apodo y añade un amigo.",
+  "lbNeedNick": "Elige un apodo abajo para aparecer en la clasificación.",
+  "lbNickLabel": "Apodo",
+  "lbSave": "Guardar",
+  "lbPhoto": "Foto de perfil",
+  "lbPhotoHint": "Máx. 5 MB. JPG, PNG o WebP.",
+  "lbAddFriend": "Añadir amigo",
+  "lbCodeIs": "Tu código de amigo",
+  "lbCodeExpires": "Válido 24 horas.",
+  "lbCopy": "Copiar",
+  "lbCopied": "Copiado. Envíaselo a tu amigo.",
+  "lbShareText": "Añádeme en Fitness Recorder con este código:",
+  "lbEnterCode": "Introduce un código de amigo",
+  "lbAdd": "Añadir",
+  "lbFriendAdded": "Ahora sois amigos:",
+  "lbNickTaken": "Ese apodo ya está en uso.",
+  "lbCodeInvalid": "Código no válido o caducado.",
+  "lbOwnCode": "Este es tu propio código.",
+  "lbNetwork": "Sin conexión. Inténtalo de nuevo online.",
+  "lbError": "Algo salió mal.",
+  "lbTooBig": "La foto supera 5 MB.",
+  "lbBadImage": "No se pudo leer la imagen.",
+  "lbSaved": "Guardado.",
+  "lbFat": "Grasa %",
+  "lbYou": "tú",
+  "agoNow": "ahora",
+  "agoM": "hace {n} min",
+  "agoH": "hace {n} h",
+  "agoD": "hace {n} d",
+  "lbNoStats": "—"
+ },
+ "fr": {
+  "navLeaderboards": "Classement",
+  "breadcrumbLb": "CLASSEMENT",
+  "lbTitle": "Classement",
+  "lbLead": "Classé par PSS. Seuls votre PSS, FFMI et % de masse grasse sont partagés, jamais vos mesures.",
+  "lbFriends": "Amis",
+  "lbFof": "Amis et leurs amis",
+  "lbEmpty": "Personne pour l’instant. Choisissez un pseudo et ajoutez un ami.",
+  "lbNeedNick": "Choisissez un pseudo ci-dessous pour apparaître au classement.",
+  "lbNickLabel": "Pseudo",
+  "lbSave": "Enregistrer",
+  "lbPhoto": "Photo de profil",
+  "lbPhotoHint": "5 Mo max. JPG, PNG ou WebP.",
+  "lbAddFriend": "Ajouter un ami",
+  "lbCodeIs": "Votre code ami",
+  "lbCodeExpires": "Valable 24 heures.",
+  "lbCopy": "Copier",
+  "lbCopied": "Copié. Envoyez-le à votre ami.",
+  "lbShareText": "Ajoutez-moi sur Fitness Recorder avec ce code :",
+  "lbEnterCode": "Saisissez un code ami",
+  "lbAdd": "Ajouter",
+  "lbFriendAdded": "Vous êtes maintenant amis :",
+  "lbNickTaken": "Ce pseudo est déjà pris.",
+  "lbCodeInvalid": "Code invalide ou expiré.",
+  "lbOwnCode": "Ceci est votre propre code.",
+  "lbNetwork": "Pas de connexion. Réessayez en ligne.",
+  "lbError": "Une erreur est survenue.",
+  "lbTooBig": "La photo dépasse 5 Mo.",
+  "lbBadImage": "Impossible de lire l’image.",
+  "lbSaved": "Enregistré.",
+  "lbFat": "Gras %",
+  "lbYou": "vous",
+  "agoNow": "à l’instant",
+  "agoM": "il y a {n} min",
+  "agoH": "il y a {n} h",
+  "agoD": "il y a {n} j",
+  "lbNoStats": "—"
+ }
+};
 const fatLowWords: Record<Language, string> = {
   en: 'PSS is not calculated because the estimated body fat is too low to be reliable.',
   ru: 'PSS не рассчитывается: оценка жира слишком низкая для надёжного результата.',
@@ -103,7 +296,7 @@ const fatLowWords: Record<Language, string> = {
   fr: 'Le PSS n’est pas calculé : la masse grasse estimée est trop basse pour être fiable.',
 };
 const localeFor = (language: Language) => languages.find((item) => item.id === language)?.locale ?? 'en-US';
-const tr = (language: Language, key: string) => key === 'fatTooLow' ? fatLowWords[language] : trendWords[language][key] ?? extraWords[language][key] ?? themeWords[language][key] ?? measurementWords[language][key] ?? scoreWords[language][key] ?? words[language][key] ?? words.en[key] ?? key;
+const tr = (language: Language, key: string) => key === 'fatTooLow' ? fatLowWords[language] : lbWords[language][key] ?? trendWords[language][key] ?? extraWords[language][key] ?? themeWords[language][key] ?? measurementWords[language][key] ?? scoreWords[language][key] ?? words[language][key] ?? words.en[key] ?? key;
 const emptyMeasurements = (): Measurements => ({ weight: null, height: null, neck: null, waist: null, hip: null, chest: null, shoulder: null, arm: null, legs: null });
 const parseNumber = (raw: string): number | null => {
   const trimmed = raw.trim();
@@ -208,9 +401,14 @@ function AppRoot() {
 
   const sortedRecords = useMemo(() => [...records].sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [records]);
   const latestRecord = sortedRecords[0];
+  const latestStats = useMemo(() => latestRecord ? estimateScores(latestRecord, settings.gender) : null, [latestRecord, settings.gender]);
+  useEffect(() => {
+    if (latestStats && hasSession()) syncStats(latestStats.pss, latestStats.normalized, latestStats.fat).catch(() => {});
+  }, [latestStats?.pss, latestStats?.normalized, latestStats?.fat]);
   const activeId = location.startsWith('/records/') ? decodeURIComponent(location.slice('/records/'.length)) : '';
   const activeRecord = records.find((item) => item.id === activeId);
   const isSettings = location === '/settings';
+  const isLb = location === '/leaderboards';
   const isDetail = location.startsWith('/records/');
   const goHome = () => setLocation('/');
   const openNew = () => { setFormError(''); setEditor({ mode: 'new' }); };
@@ -287,14 +485,15 @@ function AppRoot() {
         </div>
         <div className="nav-label">{t('today')}</div>
         <nav className="nav-links" aria-label={t('today')}>
-          <button type="button" className={`nav-link ${!isSettings ? 'active' : ''}`} data-testid="nav-journal" onClick={goHome}><Ruler size={17} />{t('navJournal')}</button>
+          <button type="button" className={`nav-link ${!isSettings && !isLb ? 'active' : ''}`} data-testid="nav-journal" onClick={goHome}><Ruler size={17} />{t('navJournal')}</button>
+          <button type="button" className={`nav-link ${isLb ? 'active' : ''}`} data-testid="nav-leaderboards" onClick={() => setLocation('/leaderboards')}><Trophy size={17} />{t('navLeaderboards')}</button>
           <button type="button" className={`nav-link ${isSettings ? 'active' : ''}`} data-testid="nav-settings" onClick={() => setLocation('/settings')}><SettingsIcon size={17} />{t('navSettings')}</button>
         </nav>
         <div className="rail-note"><ShieldCheck size={17} style={{ marginBottom: 9 }} /><br />{t('private')}</div>
       </aside>
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumb">{isSettings ? t('breadcrumbSettings') : isDetail ? t('breadcrumbDetail') : t('breadcrumbJournal')}</div>
+          <div className="breadcrumb">{isLb ? t('breadcrumbLb') : isSettings ? t('breadcrumbSettings') : isDetail ? t('breadcrumbDetail') : t('breadcrumbJournal')}</div>
           <div className="topbar-actions">
             <div className="top-meta"><span className="status-dot" />{t('dataLocal')}</div>
             <button type="button" className="theme-toggle-button" onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })} aria-label={t(settings.theme === 'dark' ? 'switchToLight' : 'switchToDark')} data-testid="button-toggle-theme">
@@ -303,7 +502,7 @@ function AppRoot() {
             </button>
           </div>
         </header>
-        {isSettings ? <SettingsPage t={t} settings={settings} updateSettings={updateSettings} exportBackup={exportBackup} copyBackup={copyBackup} restoreText={applyBackup} onImport={importBackup} importInput={importInput} restoreError={restoreError} restoreSuccess={restoreSuccess} /> :
+        {isLb ? <LeaderboardsPage t={t} language={settings.language} stats={latestStats} /> : isSettings ? <SettingsPage t={t} settings={settings} updateSettings={updateSettings} exportBackup={exportBackup} copyBackup={copyBackup} restoreText={applyBackup} onImport={importBackup} importInput={importInput} restoreError={restoreError} restoreSuccess={restoreSuccess} /> :
           isDetail && activeRecord ? <DetailPage record={activeRecord} settings={settings} t={t} openEdit={() => openEdit(activeRecord)} onDelete={() => setConfirmDelete(true)} goHome={goHome} /> :
             isDetail ? <NotFound t={t} goHome={goHome} /> :
               <Dashboard records={sortedRecords} latestRecord={latestRecord} settings={settings} t={t} openNew={openNew} onOpen={(id) => setLocation(`/records/${encodeURIComponent(id)}`)} />}
@@ -505,6 +704,112 @@ function ConfirmDialog({ t, onCancel, onConfirm }: { t: (key: string) => string;
 
 function NotFound({ t, goHome }: { t: (key: string) => string; goHome: () => void }) {
   return <section className="content"><div className="empty-state"><div className="empty-icon"><FolderPlus size={20} /></div><h3>{t('noRecordsTitle')}</h3><button type="button" onClick={goHome} className="button button-primary" data-testid="button-not-found-home"><ArrowLeft size={15} />{t('back')}</button></div></section>;
+}
+
+type LbRow = { nickname: string; avatar_path: string | null; pss: number | null; ffmi: number | null; fat: number | null; stats_updated_at: string | null; is_me: boolean };
+type LbMessage = { kind: 'ok' | 'err'; text: string } | null;
+
+const timeAgo = (iso: string | null, t: (key: string) => string): string => {
+  if (!iso) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
+  if (minutes < 1) return t('agoNow');
+  if (minutes < 60) return t('agoM').replace('{n}', String(minutes));
+  if (minutes < 1440) return t('agoH').replace('{n}', String(Math.floor(minutes / 60)));
+  return t('agoD').replace('{n}', String(Math.floor(minutes / 1440)));
+};
+
+function Avatar({ path, name }: { path: string | null; name: string }) {
+  return path ? <img className="lb-avatar" src={avatarUrl(path)} alt="" loading="lazy" /> : <span className="lb-avatar lb-avatar-empty">{name.slice(0, 1).toUpperCase() || '?'}</span>;
+}
+
+function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; language: Language; stats: ReturnType<typeof estimateScores> | null }) {
+  const [scope, setScope] = useState<'friends' | 'fof'>('friends');
+  const [rows, setRows] = useState<LbRow[] | null>(null);
+  const [me, setMe] = useState<{ nickname: string | null; avatar_path: string | null } | null>(null);
+  const [nick, setNick] = useState('');
+  const [msg, setMsg] = useState<LbMessage>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [codeInput, setCodeInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [version, setVersion] = useState(0);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const errText = (error: unknown) => {
+    const m = error instanceof Error ? error.message : '';
+    const map: Record<string, string> = { network: 'lbNetwork', nickname_taken: 'lbNickTaken', invalid_or_expired: 'lbCodeInvalid', own_code: 'lbOwnCode', too_big: 'lbTooBig', bad_image: 'lbBadImage' };
+    return t(map[m] ?? 'lbError');
+  };
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        await rpc('ensure_profile');
+        if (stats) await syncStats(stats.pss, stats.normalized, stats.fat);
+        const [profile, list] = await Promise.all([getMyProfile(), rpc<LbRow[]>('get_leaderboard', { p_scope: scope })]);
+        if (!alive) return;
+        setMe(profile); setNick((current) => current || profile?.nickname || ''); setRows(list ?? []);
+      } catch (error) { if (alive) { setRows((current) => current ?? []); setMsg({ kind: 'err', text: errText(error) }); } }
+    })();
+    return () => { alive = false; };
+  }, [scope, version]);
+
+  const run = async (job: () => Promise<string | void>) => {
+    setBusy(true); setMsg(null);
+    try { const text = await job(); setMsg({ kind: 'ok', text: text || t('lbSaved') }); setVersion((v) => v + 1); }
+    catch (error) { setMsg({ kind: 'err', text: errText(error) }); }
+    finally { setBusy(false); }
+  };
+  const saveNick = () => run(async () => { await rpc('set_nickname', { p_nickname: nick }); });
+  const pickPhoto = (file?: File) => { if (file) run(async () => { await uploadAvatar(file); }); if (photoInput.current) photoInput.current.value = ''; };
+  const makeCode = () => run(async () => { const result = await rpc<{ code: string }[]>('create_invite'); setCode(result[0].code); return t('lbCodeExpires'); });
+  const copyCode = async () => { if (code && await copyText(`${t('lbShareText')} ${code}`)) setMsg({ kind: 'ok', text: t('lbCopied') }); };
+  const redeem = () => run(async () => {
+    const friend = await rpc<string | null>('redeem_invite', { p_code: codeInput });
+    setCodeInput('');
+    return `${t('lbFriendAdded')} ${friend ?? ''}`.trim();
+  });
+
+  return <section className="content">
+    <div className="heading-row"><div><div className="eyebrow">{t('navLeaderboards')}</div><h1 className="page-heading">{t('lbTitle')}</h1><p className="lead">{t('lbLead')}</p></div></div>
+    <div className="lb-tabs" role="tablist">
+      {(['friends', 'fof'] as const).map((key) => <button key={key} type="button" role="tab" aria-selected={scope === key} className={`lb-tab ${scope === key ? 'active' : ''}`} onClick={() => setScope(key)} data-testid={`tab-lb-${key}`}>{t(key === 'friends' ? 'lbFriends' : 'lbFof')}</button>)}
+    </div>
+    {msg && <div className={`notice ${msg.kind === 'err' ? 'notice-error' : 'notice-success'}`} role="status" data-testid="status-lb">{msg.text}</div>}
+    {me && !me.nickname && <div className="notice notice-error" data-testid="text-lb-need-nick">{t('lbNeedNick')}</div>}
+    <div className="lb-list" data-testid="list-leaderboard">
+      {rows !== null && rows.length === 0 && <p className="missing-note">{t('lbEmpty')}</p>}
+      {(rows ?? []).map((row, index) => <div className={`lb-row ${row.is_me ? 'lb-me' : ''}`} key={row.nickname}>
+        <span className="lb-rank">{index + 1}</span>
+        <Avatar path={row.avatar_path} name={row.nickname} />
+        <div className="lb-main"><strong>{row.nickname}{row.is_me && <em>{t('lbYou')}</em>}</strong><small>{timeAgo(row.stats_updated_at, t)}</small></div>
+        <div className="lb-stat lb-pss"><b>{row.pss === null ? '—' : fmt(row.pss, language, 1)}</b><small>PSS</small></div>
+        <div className="lb-stat"><b>{row.ffmi === null ? '—' : fmt(row.ffmi, language, 1)}</b><small>FFMI</small></div>
+        <div className="lb-stat"><b>{row.fat === null ? '—' : `${fmt(row.fat, language, 1)}%`}</b><small>{t('lbFat')}</small></div>
+      </div>)}
+    </div>
+    <section className="settings-card"><h2>{t('lbAddFriend')}</h2>
+      <div className="backup-row">
+        <button type="button" className="button button-primary" disabled={busy} onClick={makeCode} data-testid="button-make-code"><UserPlus size={16} />{t('lbCodeIs')}</button>
+        {code && <><span className="lb-code" data-testid="text-invite-code">{code}</span><button type="button" className="button button-soft" onClick={copyCode} data-testid="button-copy-code"><Copy size={16} />{t('lbCopy')}</button></>}
+      </div>
+      <div className="lb-form" style={{ marginTop: 14 }}>
+        <input className="input" value={codeInput} onChange={(event) => setCodeInput(event.target.value)} placeholder={t('lbEnterCode')} maxLength={16} autoCapitalize="characters" data-testid="input-friend-code" />
+        <button type="button" className="button button-soft" disabled={busy || !codeInput.trim()} onClick={redeem} data-testid="button-redeem-code">{t('lbAdd')}</button>
+      </div>
+    </section>
+    <section className="settings-card"><h2>{t('lbNickLabel')}</h2>
+      <div className="lb-form">
+        <input className="input" value={nick} onChange={(event) => setNick(event.target.value)} placeholder={`${t('lbNickLabel')}:`} maxLength={20} data-testid="input-nickname" />
+        <button type="button" className="button button-primary" disabled={busy || nick.trim().length < 2} onClick={saveNick} data-testid="button-save-nickname">{t('lbSave')}</button>
+      </div>
+      <p style={{ margin: '18px 0 10px' }}>{t('lbPhoto')} · {t('lbPhotoHint')}</p>
+      <div className="backup-row">
+        <Avatar path={me?.avatar_path ?? null} name={me?.nickname ?? nick} />
+        <button type="button" className="button button-soft" disabled={busy} onClick={() => photoInput.current?.click()} data-testid="button-pick-photo"><Camera size={16} />{t('lbPhoto')}</button>
+        <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => pickPhoto(event.currentTarget.files?.[0])} data-testid="input-photo" />
+      </div>
+    </section>
+  </section>;
 }
 
 function App() {
