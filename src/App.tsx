@@ -15,6 +15,7 @@ type Backup = { version: 1; exportedAt: string; records: RecordItem[]; settings:
 
 const STORAGE_RECORDS = 'fitness-recorder.records.v1';
 const STORAGE_SETTINGS = 'fitness-recorder.settings.v1';
+const STORAGE_TREND = 'fitness-recorder.trend-metric.v1';
 const fieldKeys = ['weight', 'height', 'neck', 'waist', 'hip', 'chest', 'shoulder', 'arm', 'legs'] as const;
 type FieldKey = typeof fieldKeys[number];
 
@@ -94,8 +95,15 @@ const trendWords: Record<Language, Record<string, string>> = {
   es: { trendTitle: 'Progreso en el tiempo', trendMetric: 'Medida', trendNeedTwo: 'Añade al menos dos registros con esta medida para ver la tendencia.', trendLatest: 'Último', trendVsPrevious: 'respecto al registro anterior' },
   fr: { trendTitle: 'Progression dans le temps', trendMetric: 'Mesure', trendNeedTwo: 'Ajoutez au moins deux enregistrements avec cette mesure pour voir la tendance.', trendLatest: 'Dernier', trendVsPrevious: 'par rapport au précédent' },
 };
+const fatLowWords: Record<Language, string> = {
+  en: 'PSS is not calculated because the estimated body fat is too low to be reliable.',
+  ru: 'PSS не рассчитывается: оценка жира слишком низкая для надёжного результата.',
+  tr: 'Tahmini yağ oranı güvenilir olmayacak kadar düşük olduğu için PSS hesaplanmadı.',
+  es: 'No se calcula el PSS porque la grasa corporal estimada es demasiado baja para ser fiable.',
+  fr: 'Le PSS n’est pas calculé : la masse grasse estimée est trop basse pour être fiable.',
+};
 const localeFor = (language: Language) => languages.find((item) => item.id === language)?.locale ?? 'en-US';
-const tr = (language: Language, key: string) => trendWords[language][key] ?? extraWords[language][key] ?? themeWords[language][key] ?? measurementWords[language][key] ?? scoreWords[language][key] ?? words[language][key] ?? words.en[key] ?? key;
+const tr = (language: Language, key: string) => key === 'fatTooLow' ? fatLowWords[language] : trendWords[language][key] ?? extraWords[language][key] ?? themeWords[language][key] ?? measurementWords[language][key] ?? scoreWords[language][key] ?? words[language][key] ?? words.en[key] ?? key;
 const emptyMeasurements = (): Measurements => ({ weight: null, height: null, neck: null, waist: null, hip: null, chest: null, shoulder: null, arm: null, legs: null });
 const parseNumber = (raw: string): number | null => {
   const trimmed = raw.trim();
@@ -122,7 +130,7 @@ const estimateBodyFat = (item: RecordItem, gender: Gender): number | null => {
 const estimateScores = (item: RecordItem, gender: Gender) => {
   const fat = estimateBodyFat(item, gender);
   const { weight, height } = item.values;
-  if (fat === null || !weight || !height) return { fat, normalized: null as number | null, pss: null as number | null };
+  if (fat === null || !weight || !height) return { fat, normalized: null as number | null, pss: null as number | null, fatTooLow: false };
   const heightM = height / 100;
   const ffmi = weight * (1 - fat / 100) / (heightM * heightM);
   const normalized = ffmi + (gender === 'female' ? 6.0 : 6.1) * (1.8 - heightM);
@@ -132,9 +140,10 @@ const estimateScores = (item: RecordItem, gender: Gender) => {
   const correctedFat = d < 0
     ? 0.75 * d - 0.005 * d * d
     : 2.0 * d + 0.08 * d * d;
+  if (fat < (gender === 'female' ? 7 : 2)) return { fat, normalized, pss: null as number | null, fatTooLow: true };
   const rawPss = 10 * (normalized - ffmiBaseline) + correctedFat;
   const pss = gender === 'female' ? Math.max(0, rawPss) : rawPss;
-  return { fat, normalized, pss };
+  return { fat, normalized, pss, fatTooLow: false };
 };
 type ScoreLevel = 'newbie' | 'beginner' | 'basic' | 'intermediate' | 'advanced' | 'professional' | 'peak' | 'possibleSteroid';
 type ScoreBand = { min: number; max: number };
@@ -273,7 +282,7 @@ function AppRoot() {
     <div className="app-shell">
       <aside className="side-rail">
         <div className="brand">
-          <div className="brand-mark"><Activity size={19} strokeWidth={2.4} /></div>
+          <img className="brand-mark" src="/app-icon.png" alt="" width={36} height={36} />
           <div><div className="brand-name">{t('brand')}</div><span className="brand-sub">{t('subbrand')}</span></div>
         </div>
         <div className="nav-label">{t('today')}</div>
@@ -317,7 +326,11 @@ const trendValue = (record: RecordItem, key: TrendKey, gender: Gender): number |
 };
 
 function TrendChart({ records, settings, t }: { records: RecordItem[]; settings: Settings; t: (key: string) => string }) {
-  const [metric, setMetric] = useState<TrendKey>('weight');
+  const [metric, setMetricState] = useState<TrendKey>(() => {
+    const saved = readLocal<string>(STORAGE_TREND, 'weight');
+    return (trendKeys as string[]).includes(saved) ? saved as TrendKey : 'weight';
+  });
+  const setMetric = (key: TrendKey) => { setMetricState(key); try { localStorage.setItem(STORAGE_TREND, JSON.stringify(key)); } catch { /* ignore */ } };
   const language = settings.language;
   const points = useMemo(() => records
     .map((record) => ({ time: Date.parse(record.createdAt), value: trendValue(record, metric, settings.gender) }))
@@ -427,7 +440,8 @@ function DetailPage({ record, settings, t, openEdit, onDelete, goHome }: { recor
         <Metric label={t('pss')} value={estimate.pss === null ? null : fmt(estimate.pss, settings.language, 1)} sub={recordLevel ? t(recordLevel) : undefined} t={t} testId="value-record-pss" />
         {estimate.pss !== null && <LevelProgress score={estimate.pss} language={settings.language} t={t} testId="progress-record-level" />}
         {recordLevel === 'possibleSteroid' && <p className="score-safety-note" data-testid="text-high-score-note">{t('highScoreNote')}</p>}
-        {estimate.pss === null && <p className="missing-note" data-testid="text-missing-inputs">{settings.gender === 'unspecified' ? t('bodyfatUnavailable') : `${t('needInputs')} ${missing.map((key) => t(key === 'gender' ? 'needGender' : key === 'height' ? 'needHeight' : key === 'neck' ? 'needNeck' : key === 'waist' ? 'needWaist' : key === 'hip' ? 'needHip' : key)).join(', ')}${missing.length && record.values.weight === null ? ` ${t('and')} ` : ''}${record.values.weight === null ? t('needWeight') : ''}${pssMissing.length ? '.' : ''}`}</p>}
+        {estimate.fatTooLow && <p className="missing-note" data-testid="text-fat-too-low">{t('fatTooLow')}</p>}
+        {estimate.pss === null && !estimate.fatTooLow && <p className="missing-note" data-testid="text-missing-inputs">{settings.gender === 'unspecified' ? t('bodyfatUnavailable') : `${t('needInputs')} ${missing.map((key) => t(key === 'gender' ? 'needGender' : key === 'height' ? 'needHeight' : key === 'neck' ? 'needNeck' : key === 'waist' ? 'needWaist' : key === 'hip' ? 'needHip' : key)).join(', ')}${missing.length && record.values.weight === null ? ` ${t('and')} ` : ''}${record.values.weight === null ? t('needWeight') : ''}${pssMissing.length ? '.' : ''}`}</p>}
         <div className="estimate-note">{t('estimateNote')}</div>
       </section>
     </div>

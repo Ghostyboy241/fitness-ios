@@ -54,7 +54,7 @@ button { cursor: pointer; }
 .app-shell { min-height: 100dvh; display: flex; color: hsl(var(--foreground)); padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
 .side-rail { width: 248px; flex: 0 0 248px; background: hsl(var(--sidebar)); color: hsl(var(--sidebar-foreground)); padding: 30px 18px; display:flex; flex-direction:column; }
 .brand { display:flex; align-items:center; gap:12px; padding: 0 12px 38px; }
-.brand-mark { width:36px;height:36px;border-radius:12px;background:#d8b879;color:#24483e;display:grid;place-items:center; }
+.brand-mark { width:36px;height:36px;border-radius:12px;object-fit:cover;display:block; }
 .brand-name { font: 800 18px/1 var(--app-font-serif); letter-spacing:-.6px; }
 .brand-sub { display:block;font:11px/1.5 var(--app-font-mono);color:#afc0b7;letter-spacing:.04em;margin-top:4px; }
 .nav-label { color:#91a69a;font:10px var(--app-font-mono);letter-spacing:.15em;text-transform:uppercase;padding:0 13px;margin:0 0 12px; }
