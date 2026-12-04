@@ -151,6 +151,11 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctRate": "Too many attempts. Try again later.",
   "acctCaptcha": "Verification failed. Try again.",
   "acctChangePw": "Change password",
+  "lbRemoveFriend": "Remove friend",
+  "lbRemoveConfirm": "Remove {name} from your friends?",
+  "lbRemoved": "Friend removed.",
+  "lbCodeDeleted": "Code deleted.",
+  "lbDeleteCode": "Delete code",
   "acctVerifyNeeded": "You need to verify your email. Open the link we sent to {email}.",
   "acctVerified": "Email verified.",
   "acctPwSaved": "Password saved and confirmed."
@@ -209,6 +214,11 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctRate": "Çok fazla deneme. Daha sonra tekrar dene.",
   "acctCaptcha": "Doğrulama başarısız. Tekrar dene.",
   "acctChangePw": "Şifreyi değiştir",
+  "lbRemoveFriend": "Arkadaşlıktan çıkar",
+  "lbRemoveConfirm": "{name} arkadaşlarından çıkarılsın mı?",
+  "lbRemoved": "Arkadaş çıkarıldı.",
+  "lbCodeDeleted": "Kod silindi.",
+  "lbDeleteCode": "Kodu sil",
   "acctVerifyNeeded": "E-postanı doğrulaman gerekiyor. {email} adresine gönderdiğimiz bağlantıyı aç.",
   "acctVerified": "E-posta doğrulandı.",
   "acctPwSaved": "Şifre kaydedildi ve onaylandı."
@@ -267,6 +277,11 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctRate": "Слишком много попыток. Повторите позже.",
   "acctCaptcha": "Проверка не пройдена. Повторите.",
   "acctChangePw": "Сменить пароль",
+  "lbRemoveFriend": "Удалить из друзей",
+  "lbRemoveConfirm": "Удалить {name} из друзей?",
+  "lbRemoved": "Друг удалён.",
+  "lbCodeDeleted": "Код удалён.",
+  "lbDeleteCode": "Удалить код",
   "acctVerifyNeeded": "Нужно подтвердить e-mail. Откройте ссылку, отправленную на {email}.",
   "acctVerified": "E-mail подтверждён.",
   "acctPwSaved": "Пароль сохранён и подтверждён."
@@ -325,6 +340,11 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctRate": "Demasiados intentos. Inténtalo más tarde.",
   "acctCaptcha": "Verificación fallida. Inténtalo de nuevo.",
   "acctChangePw": "Cambiar contraseña",
+  "lbRemoveFriend": "Quitar amigo",
+  "lbRemoveConfirm": "¿Quitar a {name} de tus amigos?",
+  "lbRemoved": "Amigo eliminado.",
+  "lbCodeDeleted": "Código eliminado.",
+  "lbDeleteCode": "Eliminar código",
   "acctVerifyNeeded": "Debes verificar tu correo. Abre el enlace enviado a {email}.",
   "acctVerified": "Correo verificado.",
   "acctPwSaved": "Contraseña guardada y confirmada."
@@ -383,6 +403,11 @@ const lbWords: Record<Language, Record<string, string>> = {
   "acctRate": "Trop de tentatives. Réessayez plus tard.",
   "acctCaptcha": "Vérification échouée. Réessayez.",
   "acctChangePw": "Changer le mot de passe",
+  "lbRemoveFriend": "Retirer l’ami",
+  "lbRemoveConfirm": "Retirer {name} de vos amis ?",
+  "lbRemoved": "Ami retiré.",
+  "lbCodeDeleted": "Code supprimé.",
+  "lbDeleteCode": "Supprimer le code",
   "acctVerifyNeeded": "Vous devez vérifier votre e-mail. Ouvrez le lien envoyé à {email}.",
   "acctVerified": "E-mail vérifié.",
   "acctPwSaved": "Mot de passe enregistré et confirmé."
@@ -806,7 +831,7 @@ function NotFound({ t, goHome }: { t: (key: string) => string; goHome: () => voi
   return <section className="content"><div className="empty-state"><div className="empty-icon"><FolderPlus size={20} /></div><h3>{t('noRecordsTitle')}</h3><button type="button" onClick={goHome} className="button button-primary" data-testid="button-not-found-home"><ArrowLeft size={15} />{t('back')}</button></div></section>;
 }
 
-type LbRow = { nickname: string; avatar_path: string | null; pss: number | null; ffmi: number | null; fat: number | null; stats_updated_at: string | null; is_me: boolean };
+type LbRow = { uid: string; is_friend: boolean; nickname: string; avatar_path: string | null; pss: number | null; ffmi: number | null; fat: number | null; stats_updated_at: string | null; is_me: boolean };
 type LbMessage = { kind: 'ok' | 'err'; text: string } | null;
 
 const timeAgo = (iso: string | null, t: (key: string) => string): string => {
@@ -893,6 +918,8 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
   }, [pendingEmail]);
   const linked = !!account && !account.anonymous && !!account.email;
+  const removeFriend = (row: LbRow) => { if (window.confirm(t('lbRemoveConfirm').replace('{name}', row.nickname))) run(async () => { await rpc('remove_friend', { p_uid: row.uid }); return t('lbRemoved'); }); };
+  const deleteCode = () => run(async () => { await rpc('delete_invite'); setCode(null); return t('lbCodeDeleted'); });
   const redeem = () => run(async () => {
     const friend = await rpc<string | null>('redeem_invite', { p_code: codeInput });
     setCodeInput('');
@@ -908,19 +935,20 @@ function LeaderboardsPage({ t, language, stats }: { t: (key: string) => string; 
     {me && !me.nickname && <div className="notice notice-error" data-testid="text-lb-need-nick">{t('lbNeedNick')}</div>}
     <div className="lb-list" data-testid="list-leaderboard">
       {rows !== null && rows.length === 0 && <p className="missing-note">{t('lbEmpty')}</p>}
-      {(rows ?? []).map((row, index) => <div className={`lb-row ${row.is_me ? 'lb-me' : ''}`} key={row.nickname}>
+      {(rows ?? []).map((row, index) => <div className={`lb-row ${row.is_me ? 'lb-me' : ''}`} key={row.uid}>
         <span className="lb-rank">{index + 1}</span>
         <Avatar path={row.avatar_path} name={row.nickname} />
         <div className="lb-main"><strong>{row.nickname}{row.is_me && <em>{t('lbYou')}</em>}</strong><small>{timeAgo(row.stats_updated_at, t)}</small></div>
         <div className="lb-stat lb-pss"><b>{row.pss === null ? '—' : fmt(row.pss, language, 1)}</b><small>PSS</small></div>
         <div className="lb-stat"><b>{row.ffmi === null ? '—' : fmt(row.ffmi, language, 1)}</b><small>FFMI</small></div>
         <div className="lb-stat"><b>{row.fat === null ? '—' : `${fmt(row.fat, language, 1)}%`}</b><small>{t('lbFat')}</small></div>
+        {row.is_friend ? <button type="button" className="lb-x" disabled={busy} onClick={() => removeFriend(row)} aria-label={`${t('lbRemoveFriend')}: ${row.nickname}`} title={t('lbRemoveFriend')} data-testid={`button-remove-friend-${row.uid}`}><X size={14} /></button> : <span className="lb-x-spacer" />}
       </div>)}
     </div>
     <section className="settings-card"><h2>{t('lbAddFriend')}</h2>
       <div className="backup-row">
         <button type="button" className="button button-primary" disabled={busy} onClick={makeCode} data-testid="button-make-code"><UserPlus size={16} />{t('lbCodeIs')}</button>
-        {code && <><span className="lb-code" data-testid="text-invite-code">{code}</span><button type="button" className="button button-soft" onClick={copyCode} data-testid="button-copy-code"><Copy size={16} />{t('lbCopy')}</button></>}
+        {code && <><span className="lb-code" data-testid="text-invite-code">{code}</span><button type="button" className="button button-soft" onClick={copyCode} data-testid="button-copy-code"><Copy size={16} />{t('lbCopy')}</button><button type="button" className="lb-x" disabled={busy} onClick={deleteCode} aria-label={t('lbDeleteCode')} title={t('lbDeleteCode')} data-testid="button-delete-code"><X size={14} /></button></>}
       </div>
       <div className="lb-form" style={{ marginTop: 14 }}>
         <input className="input" value={codeInput} onChange={(event) => setCodeInput(event.target.value)} placeholder={t('lbEnterCode')} maxLength={16} autoCapitalize="characters" data-testid="input-friend-code" />
